@@ -22,6 +22,8 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyItem, decide, isTrue, sameString } from "../_shared/adyenWebhook.ts";
 import { recordInvoicePayment, logPayment } from "../_shared/invoicePayment.ts";
+import { adyenConfig } from "../_shared/adyen.ts";
+import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware } from "../_shared/billingCards.ts";
 
 const accepted = () => new Response("[accepted]", { status: 200, headers: { "Content-Type": "text/plain" } });
 const retry = (why: string, status = 503) => new Response(why, { status });
@@ -95,6 +97,18 @@ serve(async (req) => {
     const claim = await claimEvent(supabase, item, live);
     if (claim === "done") { console.log(`adyen-webhook: ${code} ${psp} already handled; repeat delivery`); continue; }
 
+    // A card saved on a set up link (a zero value check, card-<request id>).
+    const setupId = cardSetupIdFromReference(item?.merchantReference);
+    if (setupId) {
+      try {
+        await finish(supabase, psp, code, await saveSetupCard(supabase, item, setupId));
+      } catch (e) {
+        console.error(`adyen-webhook: card for set up ${setupId} not saved: ${(e as Error).message}`);
+        return retry("card not saved", 500);
+      }
+      continue;
+    }
+
     const d = decide(item);
 
     if (d.action === "ignore") {
@@ -113,7 +127,7 @@ serve(async (req) => {
     // the wrong currency is recorded NOWHERE and shouted about, because the
     // amount would otherwise be added to a different currency's invoice.
     const { data: inv } = await supabase.from("invoices")
-      .select("id, invoice_number, currency, notes, quote_id").eq("id", d.invoiceId).maybeSingle();
+      .select("id, invoice_number, currency, notes, quote_id, recurring_id, company_id, location_id").eq("id", d.invoiceId).maybeSingle();
     if (!inv) {
       console.error(`adyen-webhook: no invoice ${d.invoiceId} for ${psp}; nothing recorded`);
       await finish(supabase, psp, code, { error: "invoice not found" });
@@ -137,6 +151,7 @@ serve(async (req) => {
       logPayment(r, d.psp, d.amount, d.currency);
       await finish(supabase, psp, code, r as unknown as Record<string, unknown>);
       if (r.recorded) await stampQuote(supabase, inv, r);
+      if (r.recorded) await saveQuoteCard(supabase, inv, item);
     } catch (e) {
       // Leave the claim unfinished so the retry picks it up, and never ack.
       console.error(`adyen-webhook: recording ${psp} failed: ${(e as Error).message}`);
@@ -212,4 +227,47 @@ async function noteOnInvoice(supabase: any, item: any, note: string) {
     channel_metadata: { adyen: true, psp_reference: item?.pspReference, event_code: item?.eventCode },
   });
   console.log(`adyen-webhook: INV-${inv.invoice_number}: ${note}`);
+}
+
+/** The set up link's card: record it and close the request. */
+async function saveSetupCard(supabase: any, item: any, requestId: string): Promise<Record<string, unknown>> {
+  if (String(item?.eventCode) !== "AUTHORISATION") return { ignored: "card set up, not an authorisation" };
+  if (!isTrue(item?.success)) return { noted: `card not saved: ${item?.reason || "declined"}` };
+  const { data: reqRow } = await supabase.from("card_setup_requests").select("*").eq("id", requestId).maybeSingle();
+  if (!reqRow) return { ignored: "no such card set up request" };
+  if (reqRow.status === "cancelled") return { ignored: "card set up request was cancelled" };
+  const cfg = adyenConfig();
+  if (!cfg) throw new Error("Adyen is not configured");
+  const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
+  const card = await saveCardFromAdyen(supabase, cfg, {
+    companyId: reqRow.company_id, locationId: reqRow.location_id, source: "link",
+    consent: consentText(seller?.business_name || "ServOS"), hint: tokenHint(item),
+  });
+  await supabase.from("card_setup_requests").update({
+    status: "done", completed_at: new Date().toISOString(), card_id: card?.id || reqRow.card_id || null,
+  }).eq("id", requestId);
+  return { card_saved: card?.id || "already recorded" };
+}
+
+/**
+ * A quote deposit paid by card also saves that card for the software invoices,
+ * when the quote has software on it (quote-checkout only asks Adyen to store it
+ * then). Best effort: the payment is already recorded, and a card that is not
+ * saved here can always be added with a set up link.
+ */
+async function saveQuoteCard(supabase: any, inv: any, item: any) {
+  if (!inv?.quote_id || inv.recurring_id || !inv.company_id) return;
+  try {
+    if (!(await quoteHasSoftware(supabase, inv.quote_id))) return;
+    const cfg = adyenConfig();
+    if (!cfg) return;
+    const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
+    const card = await saveCardFromAdyen(supabase, cfg, {
+      companyId: inv.company_id, locationId: inv.location_id, source: "quote",
+      consent: consentText(seller?.business_name || "ServOS"), hint: tokenHint(item),
+    });
+    if (card) console.log(`adyen-webhook: card ${card.id} saved for software billing from INV-${inv.invoice_number}`);
+  } catch (e) {
+    console.error(`adyen-webhook: card from INV-${inv.invoice_number} not saved: ${(e as Error).message}`);
+  }
 }

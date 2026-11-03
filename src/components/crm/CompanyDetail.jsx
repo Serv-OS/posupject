@@ -11,6 +11,7 @@ import LeadsCard from './LeadsCard.jsx';
 import ProcessingRatesCard from './ProcessingRatesCard.jsx';
 import HardwareCard from './HardwareCard.jsx';
 import InvoicesCard from './InvoicesCard.jsx';
+import BillingCardsCard from './BillingCardsCard.jsx';
 import EntityPicker from './EntityPicker.jsx';
 import { primaryLead } from '../../lib/leadStages';
 
@@ -291,6 +292,8 @@ export default function CompanyDetail({ companyId, profile, onClose, onNavigate,
               <HardwareCard companyId={companyId} profile={profile} />
 
               <InvoicesCard companyId={companyId} profile={profile} onNavigate={onNavigate} />
+
+              <BillingCardsCard companyId={companyId} locations={locations} profile={profile} />
 
               <Card title="Deals" count={deals.length}>
                 {deals.length > 0 ? (

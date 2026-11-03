@@ -12,6 +12,7 @@ import { currencyForCountry, loadRegions, mergeSeller } from '../../lib/region';
 import { downloadInvoicePdf, creditNotePdf } from '../../lib/invoicePdf';
 import { savableLines, namelessWithValue, invoiceTotals } from '../../lib/invoiceLines';
 import { stageLines } from '../../lib/invoiceStages';
+import { autopayChip } from '../../lib/billingCards';
 import {
   canRaiseCredit, balanceDue, amountPaid, creditState, creditNoteLabel, creditNoteStatusLabel, creditNoteStatusKind,
   cancelCreditEffect, overpaidAdvice, overpaidNotOnCredit, REFUND_METHODS, REASON_MIN, REASON_MAX, CREDITABLE_STATUSES,
@@ -700,6 +701,10 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
         <div className="text-xl font-bold text-paper">INV-{inv.invoice_number}</div>
         <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-lg ${INV_BADGE[st]}`}>{st}</span>
         {mark && <span className="text-[10px] font-semibold text-violet-700">{mark}</span>}
+        {autopayChip(inv) && (() => { const a = autopayChip(inv); return (
+          <span title={inv.autopay_error || undefined}
+            className={`text-[10px] font-semibold px-2 py-0.5 rounded-lg ${a.kind === 'ok' ? 'bg-emerald-100 text-emerald-700' : a.kind === 'warn' ? 'bg-amber-100 text-amber-700' : a.kind === 'bad' ? 'bg-red-100 text-red-700' : 'bg-sky-100 text-sky-700'}`}>{a.text}</span>
+        ); })()}
         {inv.viewed_at
           ? <span className="text-[10px] font-semibold text-emerald-600" title={`Customer opened the invoice ${new Date(inv.viewed_at).toLocaleString('en-GB')}`}>👁 Viewed {new Date(inv.viewed_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
           : inv.sent_at && <span className="text-[10px] text-muted">Sent {new Date(inv.sent_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · not opened yet</span>}

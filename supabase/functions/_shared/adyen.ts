@@ -139,6 +139,9 @@ export type LinkInput = {
   returnUrl?: string;
   expiresInDays?: number;    // default 30; Adyen's own default is 24 HOURS
   metadata?: Record<string, string>;
+  /** Save the card for later software invoices (see billingCards.ts). The
+   *  customer agreed to this on our page before they were sent to Adyen. */
+  storeCardFor?: string;     // the shopperReference to save it under
 };
 
 /** Create the link the customer pays on. Returns { id, url, expiresAt }. */
@@ -158,6 +161,7 @@ export async function createPaymentLink(cfg: AdyenConfig, input: LinkInput) {
   if (input.countryCode) body.countryCode = input.countryCode;
   if (input.returnUrl) body.returnUrl = input.returnUrl;
   if (input.metadata) body.metadata = input.metadata;
+  if (input.storeCardFor) Object.assign(body, storeCardFields(input.storeCardFor));
   const splits = paymentSplits(cfg, input.amount, input.currency, input.reference);
   if (splits) {
     body.splits = splits;
@@ -167,7 +171,7 @@ export async function createPaymentLink(cfg: AdyenConfig, input: LinkInput) {
   // Keyed on reference AND money. Adyen replays the first response for a key
   // for 7 days, so keying on the invoice alone would hand back last week's
   // link at last week's price after a re-price, a deposit, or a credit note.
-  const key = `link-${input.reference}-${minorUnits(input.amount)}-${(input.currency || "GBP").toUpperCase()}`;
+  const key = `link-${input.reference}-${minorUnits(input.amount)}-${(input.currency || "GBP").toUpperCase()}${input.storeCardFor ? "-store" : ""}`;
   return await call(cfg, "POST", "/paymentLinks", body, key);
 }
 
@@ -190,3 +194,88 @@ export const refundPayment = (cfg: AdyenConfig, pspReference: string, amount: nu
     amount: { currency: currency.toUpperCase(), value: minorUnits(amount) },
     reference,
   }, `refund-${reference}`);
+
+// ── Card on file (ServOS software billing) ──────────────────────────────────
+//
+// The card is saved under a shopperReference of ours (billingCards.ts), with
+// UnscheduledCardOnFile: the amount and the day vary (credit notes, part
+// months), which is what that model is for. Every later charge is ContAuth,
+// the customer not present, against the stored id.
+
+/** The fields that make Adyen save the card used for this payment. */
+export const storeCardFields = (shopperReference: string) => ({
+  shopperReference,
+  storePaymentMethodMode: "enabled",
+  recurringProcessingModel: "UnscheduledCardOnFile",
+});
+
+export type CardSetupInput = {
+  reference: string;         // card-<request id>, comes back as merchantReference
+  shopperReference: string;
+  currency: string;
+  returnUrl: string;
+  shopperEmail?: string;
+};
+
+/**
+ * A hosted Adyen page that saves a card without charging it (a zero value
+ * check). A session lives an hour, which is fine: our own set up page makes a
+ * fresh one each time the customer presses the button. Returns { id, url }.
+ */
+export async function createCardSetupSession(cfg: AdyenConfig, input: CardSetupInput) {
+  const usd = (input.currency || "GBP").toUpperCase() === "USD";
+  const body: Record<string, unknown> = {
+    merchantAccount: cfg.merchantAccount,
+    mode: "hosted",
+    reference: input.reference,
+    amount: { currency: usd ? "USD" : "GBP", value: 0 },
+    returnUrl: input.returnUrl,
+    countryCode: usd ? "US" : "GB",
+    shopperLocale: usd ? "en-US" : "en-GB",
+    allowedPaymentMethods: ["scheme"],
+    shopperInteraction: "Ecommerce",
+    ...storeCardFields(input.shopperReference),
+  };
+  if (input.shopperEmail) body.shopperEmail = input.shopperEmail;
+  return await call(cfg, "POST", "/sessions", body);
+}
+
+export type StoredCharge = {
+  storedPaymentMethodId: string;
+  shopperReference: string;
+  amount: number;            // pounds/dollars
+  currency: string;
+  reference: string;         // inv-<id>, so the webhook records it like any payment
+  idempotencyKey: string;    // one per invoice per attempt: a retry of the call never charges twice
+};
+
+/** Charge a saved card. Returns Adyen's answer ({ resultCode, pspReference, refusalReason }). */
+export async function chargeStoredCard(cfg: AdyenConfig, input: StoredCharge) {
+  const body: Record<string, unknown> = {
+    merchantAccount: cfg.merchantAccount,
+    reference: input.reference,
+    amount: { currency: (input.currency || "GBP").toUpperCase(), value: minorUnits(input.amount) },
+    paymentMethod: { type: "scheme", storedPaymentMethodId: input.storedPaymentMethodId },
+    shopperReference: input.shopperReference,
+    shopperInteraction: "ContAuth",
+    recurringProcessingModel: "UnscheduledCardOnFile",
+  };
+  const splits = paymentSplits(cfg, input.amount, input.currency, input.reference);
+  if (splits) {
+    body.splits = splits;
+    body.platformChargebackLogic = { behavior: "deductFromOneBalanceAccount", targetAccount: cfg.balanceAccount };
+  }
+  return await call(cfg, "POST", "/payments", body, input.idempotencyKey);
+}
+
+/** Every card Adyen holds for this shopperReference. */
+export async function listStoredCards(cfg: AdyenConfig, shopperReference: string) {
+  const q = `merchantAccount=${encodeURIComponent(cfg.merchantAccount)}&shopperReference=${encodeURIComponent(shopperReference)}`;
+  const data = await call(cfg, "GET", `/storedPaymentMethods?${q}`);
+  return Array.isArray(data?.storedPaymentMethods) ? data.storedPaymentMethods : [];
+}
+
+/** Delete a saved card on Adyen, so it can never be charged again. */
+export const deleteStoredCard = (cfg: AdyenConfig, storedPaymentMethodId: string, shopperReference: string) =>
+  call(cfg, "DELETE",
+    `/storedPaymentMethods/${encodeURIComponent(storedPaymentMethodId)}?merchantAccount=${encodeURIComponent(cfg.merchantAccount)}&shopperReference=${encodeURIComponent(shopperReference)}`);

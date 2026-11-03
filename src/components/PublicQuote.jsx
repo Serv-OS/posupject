@@ -20,6 +20,8 @@ export default function PublicQuote({ token }) {
   const [name, setName] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  // Save the card used for the deposit for the monthly software invoices.
+  const [saveCard, setSaveCard] = useState(false);
   const params = new URLSearchParams(window.location.search);
   const paid = params.get('paid') === '1';          // Stripe only redirects here on success
   // Adyen sends every outcome back to one url, so a return proves nothing. The
@@ -77,7 +79,7 @@ export default function PublicQuote({ token }) {
       if (!res.ok) { setError(d.error || 'Could not submit.'); setSubmitting(false); return; }
       // Deal is closed-won on signature; still collect payment if the quote requires it
       if (d.needs_payment) {
-        const cs = await fetch(`${FN}/quote-checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, origin: window.location.origin }) });
+        const cs = await fetch(`${FN}/quote-checkout`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, origin: window.location.origin, saveCard }) });
         const cd = await cs.json();
         if (cs.ok && cd.url) { window.location.href = cd.url; return; }
         // Payment couldn't start (e.g. Stripe not connected) — signature + close already done
@@ -94,13 +96,30 @@ export default function PublicQuote({ token }) {
     try {
       const cs = await fetch(`${FN}/quote-checkout`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token, origin: window.location.origin }),
+        body: JSON.stringify({ token, origin: window.location.origin, saveCard }),
       });
       const cd = await cs.json();
       if (cs.ok && cd.url) { window.location.href = cd.url; return; }
       setError(cd.error || 'We could not open the payment page. Please contact us and we will send you a payment link.');
     } catch {
       setError('We could not open the payment page. Please contact us and we will send you a payment link.');
+    }
+    setSubmitting(false);
+  };
+
+  // No card payment at signing: go to the card set up page for monthly billing.
+  const addCard = async () => {
+    setSubmitting(true); setError('');
+    try {
+      const r = await fetch(`${FN}/card-setup`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'from_quote', quoteToken: token }),
+      });
+      const d = await r.json();
+      if (r.ok && d.token) { window.location.href = `/card/${d.token}`; return; }
+      setError(d.error || 'We could not open the card page. Please contact us.');
+    } catch {
+      setError('We could not open the card page. Please contact us.');
     }
     setSubmitting(false);
   };
@@ -140,6 +159,15 @@ export default function PublicQuote({ token }) {
   const rec = customerRecurring(items);
   const tax = taxLabelFor(cur);
   const hasRates = !!(q.card_processing && (q.card_processing.rows || []).length);
+  // Software billed monthly or yearly: the card can pay those invoices too.
+  const software = rec.hasMonthly || rec.hasAnnual;
+  const cardLine = `Save this card and charge it for my ${seller.name || 'ServOS'} software invoices on their billing date. I can replace or remove it at any time.`;
+  const consentBox = software && (
+    <label className="flex items-start gap-2 text-left text-xs text-slate-600 mt-3 cursor-pointer">
+      <input type="checkbox" checked={saveCard} onChange={e => setSaveCard(e.target.checked)} className="mt-0.5 w-4 h-4 shrink-0" />
+      <span>{cardLine}</span>
+    </label>
+  );
   const billedHow = rec.hasMonthly && rec.hasAnnual ? 'monthly, or yearly where a line says so' : rec.hasAnnual ? 'annually' : 'monthly';
   // A payments line has no qty, unit price, discount or total to show: it is
   // charged per transaction at the rates below, so those cells read as blank.
@@ -322,10 +350,23 @@ export default function PublicQuote({ token }) {
                   className="mt-3 px-6 py-3 text-white text-sm font-semibold rounded-lg transition hover:opacity-90 disabled:opacity-50">
                   {submitting ? 'Opening…' : `Pay ${money(due, cur)} now`}
                 </button>
+                <div className="max-w-sm mx-auto">{consentBox}</div>
                 <div className="text-xs text-slate-400 mt-2">Your signature is saved, you do not need to sign again.</div>
               </>
             ) : (
-              <div className="text-sm text-slate-500">Thank you — we'll be in touch to get you started.</div>
+              <>
+                <div className="text-sm text-slate-500">Thank you — we'll be in touch to get you started.</div>
+                {software && q.payment_terms === 'invoice_later' && (
+                  <div className="mt-4">
+                    {error && <div className="text-sm text-red-600 mb-2">{error}</div>}
+                    <button onClick={addCard} disabled={submitting}
+                      className="px-5 py-2.5 text-sm font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                      {submitting ? 'Opening…' : 'Add a card for monthly billing'}
+                    </button>
+                    <div className="text-xs text-slate-400 mt-1.5">Your software invoices are then paid automatically.</div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         ) : q.expired ? (
@@ -343,6 +384,7 @@ export default function PublicQuote({ token }) {
               <button type="button" onClick={clearSig} className="text-xs text-slate-400 py-1.5 hover:text-slate-600">Clear signature</button>
               <button type="button" onClick={typedSig} className="text-xs font-semibold py-1.5 hover:underline" style={{ color: accent }}>Use my typed name</button>
             </div>
+            {q.payment_terms !== 'invoice_later' && consentBox}
             {error && <div className="text-sm text-red-600 mt-2">{error}</div>}
             <button onClick={submit} disabled={submitting}
               style={{ backgroundColor: accent }}

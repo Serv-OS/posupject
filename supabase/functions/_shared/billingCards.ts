@@ -1,0 +1,136 @@
+// Card on file for ServOS software billing (migration 122).
+//
+// How a card gets here: the customer pays a quote deposit (the pay link saves
+// the card) or opens a set up link we sent (a zero value check saves it). In
+// both cases Adyen confirms with an AUTHORISATION webhook, and the webhook asks
+// Adyen for the cards it holds under our shopperReference rather than trusting
+// optional webhook fields, which only arrive when switched on in the Customer
+// Area. Whatever card is new is the one the customer just gave us.
+//
+// Billing is per LOCATION. A location's card pays that location's invoices; a
+// card saved with no location pays the company's invoices that have no
+// location card of their own.
+
+import { listStoredCards, type AdyenConfig } from "./adyen.ts";
+
+export const MAX_ATTEMPTS = 3;
+
+/** Adyen's id for whoever owns the card: the location, else the company. */
+export const shopperReferenceFor = (companyId: string, locationId?: string | null) =>
+  locationId ? `servos-loc-${locationId}` : `servos-co-${companyId}`;
+
+export const cardSetupReference = (requestId: string) => `card-${requestId}`;
+
+export function cardSetupIdFromReference(reference: unknown): string | null {
+  const m = /^card-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(String(reference || ""));
+  return m ? m[1].toLowerCase() : null;
+}
+
+/** What the customer agrees to, stored word for word with the card. */
+export const consentText = (business = "ServOS") =>
+  `I authorise ${business} to save this card and charge it for my ${business} software invoices on their billing date, until I cancel or replace the card.`;
+
+/** "Visa ending 4242". */
+export function cardLabel(card: { brand?: string | null; last4?: string | null } | null | undefined): string {
+  if (!card) return "";
+  const brand = String(card.brand || "Card").replace(/^mc$/i, "Mastercard").replace(/^amex$/i, "Amex");
+  const nice = brand.charAt(0).toUpperCase() + brand.slice(1);
+  return card.last4 ? `${nice} ending ${card.last4}` : nice;
+}
+
+/**
+ * After a declined charge: when to try again, or null when that was the last
+ * try. Attempt 1 is the billing day, attempt 2 three days later, attempt 3 on
+ * day 7.
+ */
+export function nextAttemptDate(attemptsMade: number, todayIso: string): string | null {
+  if (attemptsMade >= MAX_ATTEMPTS) return null;
+  const gap = attemptsMade === 1 ? 3 : 4;
+  const d = new Date(todayIso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + gap);
+  return d.toISOString().slice(0, 10);
+}
+
+type Card = { id: string; company_id: string; location_id: string | null; active: boolean };
+
+/** The card that pays an invoice for this company and location, if any. */
+export function cardForScope<T extends Card>(cards: T[], companyId: string | null, locationId: string | null): T | null {
+  if (!companyId) return null;
+  const live = (cards || []).filter((c) => c.active && c.company_id === companyId);
+  return (locationId && live.find((c) => c.location_id === locationId)) || live.find((c) => !c.location_id) || null;
+}
+
+/** Adyen's cards that we have not recorded yet. The hint, when Adyen sent one, wins. */
+export function newCards<T extends { id: string }>(stored: T[], knownIds: string[], hint?: string | null): T[] {
+  const known = new Set(knownIds);
+  const fresh = (stored || []).filter((s) => s?.id && !known.has(s.id));
+  if (hint) fresh.sort((a, b) => (a.id === hint ? 1 : 0) - (b.id === hint ? 1 : 0));
+  return fresh;   // the last one is the card to use
+}
+
+/** The stored card id an AUTHORISATION carries, when the account sends it. */
+export const tokenHint = (item: any): string | null =>
+  item?.additionalData?.["tokenization.storedPaymentMethodId"]
+  || item?.additionalData?.["recurring.recurringDetailReference"]
+  || null;
+
+/**
+ * Record the card Adyen has just saved and make it the one in use for this
+ * company or location. Returns the card in use, or null when Adyen holds no
+ * new card (the customer did not finish, or it was already recorded).
+ */
+export async function saveCardFromAdyen(
+  supabase: any, cfg: AdyenConfig,
+  opts: { companyId: string; locationId?: string | null; source: "quote" | "link"; consent: string; hint?: string | null },
+) {
+  const shopperReference = shopperReferenceFor(opts.companyId, opts.locationId);
+  const stored = await listStoredCards(cfg, shopperReference);
+  const { data: known } = await supabase.from("billing_cards")
+    .select("stored_payment_method_id").eq("shopper_reference", shopperReference);
+  const fresh = newCards(stored, (known || []).map((k: any) => k.stored_payment_method_id), opts.hint);
+  const use = fresh[fresh.length - 1];
+  if (!use) return null;
+
+  // Written switched off first, so a failed write never leaves the scope with
+  // no card; then the old card steps down and the new one takes over (the
+  // unique index allows one card in use per scope).
+  const { data: card, error } = await supabase.from("billing_cards").insert({
+    company_id: opts.companyId,
+    location_id: opts.locationId || null,
+    shopper_reference: shopperReference,
+    stored_payment_method_id: use.id,
+    brand: use.brand || null,
+    last4: use.lastFour || null,
+    expiry_month: Number(use.expiryMonth) || null,
+    expiry_year: Number(use.expiryYear) || null,
+    holder_name: use.holderName || null,
+    source: opts.source,
+    consent_text: opts.consent,
+    active: false,
+  }).select().single();
+  if (error) throw new Error(`billing card not saved: ${error.message}`);
+
+  let old = supabase.from("billing_cards").update({ active: false, removed_at: new Date().toISOString() })
+    .eq("company_id", opts.companyId).eq("active", true).neq("id", card.id);
+  old = opts.locationId ? old.eq("location_id", opts.locationId) : old.is("location_id", null);
+  const { error: oldErr } = await old;
+  if (oldErr) throw new Error(`old billing card not retired: ${oldErr.message}`);
+  const { data: live, error: liveErr } = await supabase.from("billing_cards")
+    .update({ active: true }).eq("id", card.id).select().single();
+  if (liveErr) throw new Error(`billing card not switched on: ${liveErr.message}`);
+  return live;
+}
+
+/** The card that pays this invoice, if one is saved. */
+export async function cardForInvoice(supabase: any, inv: { company_id: string | null; location_id: string | null }) {
+  if (!inv.company_id) return null;
+  const { data } = await supabase.from("billing_cards").select("*").eq("company_id", inv.company_id).eq("active", true);
+  return cardForScope(data || [], inv.company_id, inv.location_id);
+}
+
+/** Does this quote carry software that bills monthly or yearly? Only then is the card worth saving. */
+export async function quoteHasSoftware(supabase: any, quoteId: string): Promise<boolean> {
+  const { data } = await supabase.from("quote_line_items")
+    .select("billing_type, category").eq("quote_id", quoteId).in("billing_type", ["monthly", "annual"]);
+  return (data || []).some((l: any) => (l.category || "saas") !== "payments");
+}

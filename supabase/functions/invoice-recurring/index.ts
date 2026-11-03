@@ -15,6 +15,9 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { invoiceEmailHtml, sendInvoiceEmail, moneyFor, taxLabelFor, dateLocaleFor, balanceDue, amountAllocated } from "../_shared/invoiceEmail.ts";
 import { buildInvoicePdfBytes } from "../_shared/invoicePdf.ts";
+import { adyenConfig, chargeStoredCard } from "../_shared/adyen.ts";
+import { invoiceReference } from "../_shared/adyenWebhook.ts";
+import { cardForInvoice, cardLabel, nextAttemptDate } from "../_shared/billingCards.ts";
 
 // "Today" in a named timezone. The cron fires at 06:00 UTC, which is still
 // YESTERDAY evening on the US west coast — a USD schedule dated by UTC would
@@ -150,7 +153,7 @@ serve(async (req) => {
     const sends: any[] = [];
     try {
       const { data: pending } = await supabase.from("invoices")
-        .select("*, recurring:recurring_invoices!inner(auto_send, email_to, contact_id)")
+        .select("*, recurring:recurring_invoices!inner(auto_send, email_to, contact_id, autopay)")
         .eq("status", "draft").not("recurring_id", "is", null).is("sent_at", null)
         .order("invoice_number", { ascending: true }).limit(SEND_PER_RUN * 4);
 
@@ -180,7 +183,11 @@ serve(async (req) => {
           const { data: lines } = await supabase.from("invoice_line_items").select("*").eq("invoice_id", inv.id).order("sort");
           const { data: seller } = await invoiceSeller(supabase, currency);
           const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
-          const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`);
+          // A saved card that will pay this: the email says so (the charge
+          // pass below takes it straight after the invoice is sent).
+          const autopayCard = sched.autopay && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
+          const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`,
+            { autopayCard: autopayCard ? cardLabel(autopayCard) : undefined });
 
           // Bill-to parties for the PDF (contact is the customer; company/location shown when linked).
           const [{ data: contact }, { data: company }, { data: location }] = await Promise.all([
@@ -216,8 +223,141 @@ serve(async (req) => {
       sends.push({ error: (e as Error).message });
     }
 
-    return json({ generated: results.length, results, sent: sends.length, sends });
+    // ── Pass 3: charge saved cards ─────────────────────────────────────────
+    const charges = await chargePass(supabase, todayLondon, todayPacific);
+
+    return json({ generated: results.length, results, sent: sends.length, sends, charged: charges.length, charges });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }
 });
+
+// ── Autopay ─────────────────────────────────────────────────────────────────
+// A sent recurring invoice is charged to the saved card for its company or
+// location (billingCards.ts) once, on the billing run after it goes out. A
+// decline is tried again on day 3 and day 7 (MAX_ATTEMPTS in all), and the
+// customer is emailed each time with the pay link. Adyen's AUTHORISATION
+// webhook records the payment exactly like a pay-link payment, because the
+// reference is the same inv-<id>.
+//
+// Never twice: an invoice is claimed with a conditional update before Adyen is
+// called (a second run that overlaps finds it no longer matches), and the
+// Adyen idempotency key is per invoice per attempt.
+const CHARGES_PER_RUN = 10;
+
+async function chargePass(supabase: any, todayLondon: string, todayPacific: string) {
+  const out: any[] = [];
+  const cfg = adyenConfig();
+  if (!cfg) return out;
+  const latest = todayLondon > todayPacific ? todayLondon : todayPacific;
+  // A run that died between claiming and hearing back from Adyen leaves
+  // "charging". After an hour it is picked up again with the SAME attempt
+  // number, so the same idempotency key: Adyen replays its first answer
+  // instead of charging again.
+  const stale = new Date(Date.now() - 3600_000).toISOString();
+  const { data: rows, error } = await supabase.from("invoices")
+    .select("*, recurring:recurring_invoices!inner(autopay)")
+    .not("recurring_id", "is", null).in("status", ["sent", "viewed"])
+    .or(`autopay_status.is.null,and(autopay_status.eq.refused,autopay_next_at.lte.${latest}),and(autopay_status.eq.charging,updated_at.lt.${stale})`)
+    .order("invoice_number", { ascending: true }).limit(CHARGES_PER_RUN);
+  if (error) return [{ error: error.message }];
+
+  for (const inv of rows || []) {
+    const today = (inv.currency || "GBP") === "USD" ? todayPacific : todayLondon;
+    const was = inv.autopay_status;
+    if (was === "refused" && inv.autopay_next_at > today) continue;   // not yet in its own region
+    const claim = (patch: Record<string, unknown>) => {
+      let q = supabase.from("invoices").update(patch).eq("id", inv.id);
+      q = was === null ? q.is("autopay_status", null) : q.eq("autopay_status", was).eq("autopay_attempts", inv.autopay_attempts);
+      return q.select("id");
+    };
+    try {
+      if (!inv.recurring?.autopay) { await claim({ autopay_status: "off" }); continue; }
+      const card = await cardForInvoice(supabase, inv);
+      if (!card) { await claim({ autopay_status: "no_card" }); continue; }
+      // The customer agreed to future invoices. One issued before the card was
+      // saved is paid the normal way, never swept onto the new card.
+      if (String(inv.issue_date || "") < String(card.created_at || "").slice(0, 10)) {
+        await claim({ autopay_status: "off", autopay_error: "issued before the card was saved" });
+        continue;
+      }
+      const amount = balanceDue(inv);
+      if (amount <= 0) { await claim({ autopay_status: "off", autopay_error: "nothing left to pay" }); continue; }
+
+      const attempt = (Number(inv.autopay_attempts) || 0) + 1;
+      const { data: got } = await claim({ autopay_status: "charging", autopay_card_id: card.id });
+      if (!got?.length) continue;                   // another run has it
+
+      let res: any = null, failure = "";
+      try {
+        res = await chargeStoredCard(cfg, {
+          storedPaymentMethodId: card.stored_payment_method_id,
+          shopperReference: card.shopper_reference,
+          amount, currency: inv.currency || "GBP",
+          reference: invoiceReference(inv.id),
+          idempotencyKey: `autopay-${inv.id}-${attempt}`,
+        });
+      } catch (e) {
+        failure = (e as Error).message;
+      }
+      // Received and Pending mean Adyen has it and will tell the webhook the
+      // outcome. Retrying those could charge twice, so they count as taken.
+      const ok = ["Authorised", "Received", "Pending"].includes(res?.resultCode);
+      if (ok) {
+        await supabase.from("invoices").update({
+          autopay_status: "authorised", autopay_attempts: attempt, autopay_psp: res.pspReference || null,
+          autopay_error: null, autopay_next_at: null,
+        }).eq("id", inv.id);
+        out.push({ invoice: inv.invoice_number, charged: amount, card: cardLabel(card) });
+        continue;
+      }
+      const reason = failure || res?.refusalReason || res?.resultCode || "declined";
+      const next = nextAttemptDate(attempt, today);
+      await supabase.from("invoices").update({
+        autopay_status: next ? "refused" : "failed", autopay_attempts: attempt, autopay_next_at: next,
+        autopay_psp: res?.pspReference || null, autopay_error: String(reason).slice(0, 300),
+      }).eq("id", inv.id);
+      await declinedEmail(supabase, inv, card, reason, next, attempt);
+      out.push({ invoice: inv.invoice_number, declined: reason, next_try: next });
+    } catch (e) {
+      out.push({ invoice: inv.invoice_number, error: (e as Error).message });
+    }
+  }
+  return out;
+}
+
+/** "Your card was declined": the pay link, a link to add a new card, and when we try again. */
+async function declinedEmail(supabase: any, inv: any, card: any, reason: string, next: string | null, attempt: number) {
+  try {
+    const to = String(inv.email_to || "").trim();
+    if (!to) return;
+    const { data: seller } = await supabase.from("support_settings")
+      .select("business_name, business_email, quote_accent").eq("id", 1).maybeSingle();
+    const name = seller?.business_name || "ServOS";
+    const accent = seller?.quote_accent || "#15C26A";
+    const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+    // A fresh set up link, so they can replace the card themselves.
+    const { data: setup } = await supabase.from("card_setup_requests").insert({
+      company_id: card.company_id, location_id: card.location_id, contact_id: inv.contact_id,
+      currency: inv.currency || "GBP",
+    }).select("public_token").single();
+    const fmt = moneyFor(inv.currency);
+    const when = next ? `We will try your card again on ${next.split("-").reverse().join("/")}.` : `We will not try this card again (${attempt} attempts).`;
+    const html = `
+<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1a1a1a">
+  <div style="font-size:20px;font-weight:700;margin-bottom:16px">${name}</div>
+  <div style="border:1px solid #e5e5e5;border-radius:12px;padding:24px">
+    <div style="font-size:18px;font-weight:700;margin-bottom:8px">Your card payment did not go through</div>
+    <div style="font-size:14px;color:#555;margin-bottom:6px">Invoice INV-${inv.invoice_number} for ${fmt(balanceDue(inv))} could not be charged to your ${cardLabel(card)}.</div>
+    <div style="font-size:14px;color:#555;margin-bottom:18px">${when}</div>
+    <div style="margin-bottom:10px"><a href="${appUrl}/i/${inv.public_token}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">Pay invoice now</a></div>
+    ${setup?.public_token ? `<div><a href="${appUrl}/card/${setup.public_token}" style="color:${accent};font-weight:600;font-size:14px">Use a different card</a></div>` : ""}
+  </div>
+  <div style="font-size:12px;color:#999;margin-top:18px">${name}${seller?.business_email ? ` · ${seller.business_email}` : ""}</div>
+</div>`;
+    await sendInvoiceEmail(supabase, to, `Payment declined: invoice INV-${inv.invoice_number} from ${name}`, html);
+    console.log(`invoice-recurring: decline email for INV-${inv.invoice_number} (${reason})`);
+  } catch (e) {
+    console.error(`invoice-recurring: decline email for INV-${inv.invoice_number} not sent: ${(e as Error).message}`);
+  }
+}

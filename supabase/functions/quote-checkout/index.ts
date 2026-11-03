@@ -10,6 +10,7 @@ import { adyenConfig, createPaymentLink, expirePaymentLink } from "../_shared/ad
 import { invoiceReference } from "../_shared/adyenWebhook.ts";
 import { ensureInvoiceForQuote, quoteContactEmail } from "../_shared/quoteInvoice.ts";
 import { balanceDue } from "../_shared/invoiceEmail.ts";
+import { shopperReferenceFor, quoteHasSoftware } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -29,7 +30,8 @@ serve(async (req) => {
     const stripe = stripeKey
       ? new Stripe(stripeKey, { apiVersion: "2023-10-16", httpClient: Stripe.createFetchHttpClient() })
       : (null as unknown as Stripe);
-    const { token, origin } = await req.json();
+    // saveCard: the customer ticked "save this card for my software invoices".
+    const { token, origin, saveCard } = await req.json();
     if (!token) return json({ error: "Missing token" }, 400);
 
     const { data: quote } = await supabase.from("quotes").select("*").eq("public_token", token).maybeSingle();
@@ -84,6 +86,11 @@ serve(async (req) => {
         returnUrl: `${base}/q/${token}?from=adyen`,
         expiresInDays: 30,
         metadata: { quote_id: String(quote.id), quote_number: String(quote.quote_number) },
+        // Saved under the same owner the software invoices will carry, so
+        // the webhook and the monthly charge find it (billingCards.ts).
+        storeCardFor: saveCard && invoice.company_id && await quoteHasSoftware(supabase, quote.id)
+          ? shopperReferenceFor(invoice.company_id, invoice.location_id)
+          : undefined,
       });
       await supabase.from("quotes").update({ adyen_link_id: link?.id || null }).eq("id", quote.id);
       await supabase.from("invoices").update({ adyen_link_id: link?.id || null }).eq("id", invoice.id);

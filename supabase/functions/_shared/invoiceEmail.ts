@@ -176,7 +176,9 @@ export function creditUse(note: any): { used: number; refunded: number; left: nu
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
-export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { paid?: boolean } = {}): { subject: string; html: string } {
+// opts.autopayCard ("Visa ending 4242"): this invoice is about to be charged
+// to the saved card, so say so instead of asking them to pay.
+export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { paid?: boolean; autopayCard?: string } = {}): { subject: string; html: string } {
   const accent = seller.quote_accent || "#15C26A";
   const name = seller.business_name || "ServOS";
   const fmt = moneyFor(inv.currency);
@@ -213,6 +215,7 @@ export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { pa
     <div style="font-size:13px;color:#777;text-transform:uppercase;letter-spacing:1px;margin-bottom:4px">${opts.paid ? "Receipt · " : ""}Invoice INV-${inv.invoice_number}${inv.po_number ? ` · PO ${inv.po_number}` : ""}</div>
     <div style="font-size:30px;font-weight:700;margin-bottom:8px">${fmt(opts.paid ? cash : inv.total)}</div>
     ${creditLine}${statusLine}
+    ${!opts.paid && opts.autopayCard ? `<div style="font-size:14px;color:#065f46;background:#ecfdf5;border-radius:8px;padding:10px 12px;margin-bottom:16px">This will be charged automatically to your ${opts.autopayCard}. Nothing for you to do.</div>` : ""}
     <div><a href="${link}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">${opts.paid || (creditParts.length && left <= 0) ? "View invoice" : "View &amp; pay invoice"}</a></div>
     <div style="font-size:12px;color:#999;margin-top:16px">Or copy this link: <a href="${link}" style="color:${accent}">${link}</a></div>
   </div>
