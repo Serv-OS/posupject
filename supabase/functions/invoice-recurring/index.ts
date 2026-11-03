@@ -273,6 +273,11 @@ async function chargePass(supabase: any, todayLondon: string, todayPacific: stri
     };
     try {
       if (!inv.recurring?.autopay) { await claim({ autopay_status: "off" }); continue; }
+      // Free of charge sites are never charged, whatever their invoices say.
+      if (inv.location_id) {
+        const { data: loc } = await supabase.from("locations").select("billing_exempt").eq("id", inv.location_id).maybeSingle();
+        if (loc?.billing_exempt) { await claim({ autopay_status: "off", autopay_error: "free of charge site" }); continue; }
+      }
       const card = await cardForInvoice(supabase, inv);
       if (!card) { await claim({ autopay_status: "no_card" }); continue; }
       // The customer agreed to future invoices. One issued before the card was

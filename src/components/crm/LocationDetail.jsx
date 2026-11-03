@@ -6,6 +6,7 @@ import { LocationTradingCard } from './TradingCard.jsx';
 import TimerButton from './TimerButton.jsx';
 import AttachmentsCard from './AttachmentsCard.jsx';
 import PosLinkCard from './PosLinkCard.jsx';
+import BillingExemptCard from './BillingExemptCard.jsx';
 import AssociationManager from './AssociationManager.jsx';
 import ActivityTimeline from './ActivityTimeline.jsx';
 import CallButton from '../CallButton.jsx';
@@ -465,6 +466,8 @@ export default function LocationDetail({ locationId, profile, onClose, onNavigat
 
               <PosLinkCard locationId={locationId} code={location.venue_code} posId={location.pos_location_id}
                 profile={profile} onSaved={(v) => setLocation(l => ({ ...l, ...v }))} />
+
+              <BillingExemptCard location={location} profile={profile} onSaved={load} />
 
               <Card title="Key Dates">
                 <div className="space-y-3">

@@ -101,7 +101,46 @@ create policy card_setup_requests_cancel on public.card_setup_requests
 revoke delete, truncate on public.card_setup_requests from anon, authenticated;
 revoke all on public.card_setup_requests from anon;
 
+-- 5. Free of charge sites (Peter, 3 Nov 2026): a location we do not bill is
+--    never charged, and (Parts 2 and 3) never warned or locked. Only an owner
+--    can switch it, and who and when is kept.
+alter table public.locations
+  add column if not exists billing_exempt        boolean not null default false,
+  add column if not exists billing_exempt_reason text,
+  add column if not exists billing_exempt_by     uuid references public.profiles(id) on delete set null,
+  add column if not exists billing_exempt_at     timestamptz;
+comment on column public.locations.billing_exempt is
+  'Free of charge: never charged automatically, never warned or locked for billing. Owner only.';
+
+create or replace function public.locations_guard_billing_exempt()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.billing_exempt is distinct from old.billing_exempt
+     or new.billing_exempt_reason is distinct from old.billing_exempt_reason then
+    -- auth.uid() is null for the service role (edge functions), which may set it.
+    if auth.uid() is not null and public.current_user_role() <> 'owner' then
+      raise exception 'Only an owner can change free of charge billing';
+    end if;
+    new.billing_exempt_by := auth.uid();
+    new.billing_exempt_at := now();
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_locations_guard_billing_exempt on public.locations;
+create trigger trg_locations_guard_billing_exempt
+  before update of billing_exempt, billing_exempt_reason on public.locations
+  for each row execute function public.locations_guard_billing_exempt();
+
 -- ROLLBACK
+--   drop trigger trg_locations_guard_billing_exempt on public.locations;
+--   drop function public.locations_guard_billing_exempt();
+--   alter table public.locations drop column billing_exempt, drop column billing_exempt_reason,
+--     drop column billing_exempt_by, drop column billing_exempt_at;
 --   alter table public.invoices drop column autopay_status, drop column autopay_attempts,
 --     drop column autopay_next_at, drop column autopay_card_id, drop column autopay_psp, drop column autopay_error;
 --   alter table public.recurring_invoices drop column autopay;

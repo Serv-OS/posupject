@@ -27,7 +27,7 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
   };
   useEffect(() => { if (companyId) load(); }, [companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const scopes = [{ id: null, name: 'Whole company' }, ...locations.map(l => ({ id: l.id, name: l.name }))];
+  const scopes = [{ id: null, name: 'Whole company' }, ...locations.map(l => ({ id: l.id, name: l.name, foc: !!l.billing_exempt }))];
   const cardFor = (locId) => cards.find(c => (c.location_id || null) === locId);
 
   const copyLink = async (locId) => {
@@ -85,7 +85,10 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
             return (
               <div key={key} className="px-4 py-2.5 flex items-center gap-2 text-xs">
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-paper truncate">{s.name}</div>
+                  <div className="font-semibold text-paper truncate">
+                    {s.name}
+                    {s.foc && <span className="ml-1.5 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-700">Free of charge</span>}
+                  </div>
                   <div className={card ? 'text-muted' : 'text-dim italic'}>
                     {card
                       ? `${cardLabel(card)}${card.expiry_month ? `, expires ${String(card.expiry_month).padStart(2, '0')}/${String(card.expiry_year).slice(-2)}` : ''}`
