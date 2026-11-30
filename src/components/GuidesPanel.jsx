@@ -85,13 +85,13 @@ export default function GuidesPanel({ project, profile }) {
       onCancel={() => setScreen(current ? { mode: 'read', id: current.id } : { mode: 'list' })}
       onSaved={async (id) => { await load(); setScreen(id ? { mode: 'read', id } : { mode: 'list' }); }} />;
   }
-  return <GuideList modules={modules} guides={guides} canWrite={canWrite} loaded={loaded} moduleOf={moduleOf}
+  return <GuideList modules={modules} guides={guides} canWrite={canWrite} loaded={loaded} moduleOf={moduleOf} person={person}
     onOpen={open} onAdd={(m) => setScreen({ mode: 'edit', draft: { feature_id: m?.id || '', title: m ? `${m.name}: ` : '', body: STARTER, status: 'draft', audience: 'staff', tags: [] } })} />;
 }
 
 /* ── List ─────────────────────────────────────────────────────────────────── */
 
-function GuideList({ modules, guides, canWrite, loaded, moduleOf, onOpen, onAdd }) {
+function GuideList({ modules, guides, canWrite, loaded, moduleOf, person, onOpen, onAdd }) {
   const [search, setSearch] = useState('');
   const [openIds, setOpenIds] = useState({});
   const [showEmpty, setShowEmpty] = useState(false);
@@ -126,7 +126,8 @@ function GuideList({ modules, guides, canWrite, loaded, moduleOf, onOpen, onAdd 
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-3xl space-y-4">
+        <div className="flex gap-6 items-start">
+        <div className="max-w-3xl flex-1 min-w-0 space-y-4">
           <AskGuides onOpen={onOpen} disabled={!guides.some(g => g.body?.trim())} />
 
           <div className="relative">
@@ -189,8 +190,67 @@ function GuideList({ modules, guides, canWrite, loaded, moduleOf, onOpen, onAdd 
             </div>
           )}
         </div>
+        <RecentlyUpdated guides={guides} moduleOf={moduleOf} person={person} canWrite={canWrite} onOpen={onOpen} />
+        </div>
       </div>
     </div>
+  );
+}
+
+/* ── Recently updated (for training) ──────────────────────────────────────── */
+
+// Peter, 30 Nov 2026: "a guides recently updated so people can see whats
+// updated for training". Newest first; a dot marks anything changed since this
+// person last opened User Guides (kept in this browser only).
+const SEEN_KEY = 'guides_last_seen';
+const ago = (ts) => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(ts).getTime()) / 60000));
+  if (mins < 60) return mins <= 1 ? 'just now' : `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} ${hrs === 1 ? 'hour' : 'hours'} ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 14) return days === 1 ? 'yesterday' : `${days} days ago`;
+  return when(ts);
+};
+
+function RecentlyUpdated({ guides, moduleOf, person, canWrite, onOpen }) {
+  const [lastSeen] = useState(() => { try { return localStorage.getItem(SEEN_KEY) || ''; } catch { return ''; } });
+  useEffect(() => { try { localStorage.setItem(SEEN_KEY, new Date().toISOString()); } catch { /* private window */ } }, []);
+  const list = guides
+    .filter(g => canWrite || g.status === 'published')
+    .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at))
+    .slice(0, 10);
+  return (
+    <aside className="hidden lg:block w-80 shrink-0 sticky top-0">
+      <div className="bg-card border border-bdr rounded-xl overflow-hidden">
+        <div className="px-4 py-3 border-b border-bdr flex items-center gap-2">
+          <Clock size={14} className="text-ember" />
+          <span className="text-sm font-semibold text-paper flex-1">Recently updated</span>
+          <span className="text-[10px] text-dim font-mono uppercase tracking-[0.14em]">For training</span>
+        </div>
+        {!list.length && <div className="px-4 py-6 text-xs text-dim text-center">Nothing yet.</div>}
+        <div className="divide-y divide-bdr">
+          {list.map(g => {
+            const isNew = Math.abs(new Date(g.updated_at) - new Date(g.created_at)) < 5 * 60000;
+            const unseen = lastSeen && new Date(g.updated_at) > new Date(lastSeen);
+            const m = moduleOf(g);
+            return (
+              <button key={g.id} onClick={() => onOpen(g.id)} className="w-full text-left px-4 py-2.5 hover:bg-[var(--panel-bg)] flex gap-2.5">
+                <span className={`w-1.5 h-1.5 rounded-full mt-2 shrink-0 ${unseen ? 'bg-ember' : 'bg-transparent'}`} title={unseen ? 'Changed since you last looked' : ''} />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-paper font-medium truncate">{g.title}</span>
+                  <span className="flex items-center gap-1.5 mt-0.5 text-[11px] text-dim">
+                    <span className={`px-1.5 py-px text-[9px] font-bold uppercase rounded ${isNew ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>{isNew ? 'New' : 'Updated'}</span>
+                    {g.status === 'draft' && <span className="px-1.5 py-px text-[9px] font-bold uppercase rounded bg-amber-100 text-amber-700">Draft</span>}
+                    <span className="truncate">{m?.name ? `${m.name} · ` : ''}{ago(g.updated_at)}{person(g.updated_by) ? ` · ${person(g.updated_by)}` : ''}</span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </aside>
   );
 }
 

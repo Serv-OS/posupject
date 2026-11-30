@@ -557,13 +557,25 @@ serve(async (req) => {
       });
       knowledge = kb || [];
     }
-    const knowledgeBlock = knowledge.length
+    // Our User Guides (written in the CRM, published only). Peter, 30 Nov 2026:
+    // "make sure the AI agent for support is learning from these documents so
+    // that if you ask a question on the POS it answers the question".
+    const guides = await guidesFor(supabase, problem);
+    const guidesBlock = guides.length
+      ? `\n\nUSER GUIDES — written by our team, always current. For "how do I" questions, ` +
+        `answer from these: give the steps one at a time, in the guide's own words for buttons and screens. ` +
+        `If the guide says a feature is not available yet, say so plainly.\n` + guides.join("\n\n")
+      : "";
+
+    const knowledgeBlock = (knowledge.length
       ? `KNOWN FIXES — these come from problems we have actually solved before. ` +
         `Answer from these when one fits, in your own words, as clear steps.\n` +
         knowledge.map((k: any, i: number) =>
           `[${i + 1}] ${k.title || k.question}\nProblem: ${k.question}\nFix: ${k.answer}`).join("\n\n")
-      : `KNOWN FIXES: nothing on file matches this yet. Ask diagnostic questions if that would help ` +
-        `narrow it down, but do NOT invent a fix — signal needs_human once you understand the problem.`;
+      : guides.length
+        ? `KNOWN FIXES: none match, but the user guides below may answer it.`
+        : `KNOWN FIXES: nothing on file matches this yet. Ask diagnostic questions if that would help ` +
+          `narrow it down, but do NOT invent a fix — signal needs_human once you understand the problem.`) + guidesBlock;
 
     // Everything else the device reported: terminal, who is signed in, app version,
     // whether they are on a till or in the Back Office. Saves asking, and means a
@@ -627,7 +639,7 @@ serve(async (req) => {
       `RULES\n` +
       `- If you get the venue wrong and they correct you, apologise in one line and ask again. Never insist.\n` +
       `- Never invent prices, dates, refunds, contract terms, or promises about fixes.\n` +
-      `- Only give a fix that comes from KNOWN FIXES above. If none of them fit, do not improvise ` +
+      `- Only give a fix or how-to that comes from KNOWN FIXES or USER GUIDES above. If none of them fit, do not improvise ` +
       `a fix from general knowledge — say you'll get a person onto it.\n` +
       `- The known fixes are already filtered to the software this site runs. Answer in terms of ` +
       `their setup, and never mention a product they don't have.\n` +
@@ -710,3 +722,58 @@ serve(async (req) => {
     return json({ error: "Something went wrong." }, 500);
   }
 });
+
+// ── User Guides lookup ─────────────────────────────────────────────────────
+// Published guides whose words match the problem, best few. A long guide is
+// cut to the sections that mention those words, so the prompt stays small.
+const GUIDE_STOP = new Set(["the","and","for","how","what","when","where","which","with","does","can","our","you","your","this","that","there","from","have","has","not","are","was","were","will","would","should","could","into","about","why","who","then","them","they","its","need","needs","want","get","got","please","thanks","thank","hello","just","help","know","dont","don't","isn't","it's","working","work","doesnt","doesn't"]);
+
+export function guideWords(text: string): string[] {
+  return [...new Set(String(text || "").toLowerCase().match(/[a-z0-9]{3,}/g) || [])]
+    .filter((w) => !GUIDE_STOP.has(w)).slice(0, 12);
+}
+
+/** The parts of a guide worth showing: its intro, then the ## / ### sections
+ *  that mention the most search words, kept in their original order. */
+export function guideExcerpt(body: string, words: string[], max = 4000): string {
+  const text = String(body || "");
+  if (text.length <= max) return text;
+  const parts: string[] = [];
+  let cur: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^#{2,3}\s/.test(line) && cur.length) { parts.push(cur.join("\n")); cur = []; }
+    cur.push(line);
+  }
+  if (cur.length) parts.push(cur.join("\n"));
+  const score = (p: string) => { const l = p.toLowerCase(); return words.reduce((n, w) => n + (l.includes(w) ? 1 : 0), 0); };
+  const ranked = parts.map((p, i) => ({ p, i, s: i === 0 ? 0.5 : score(p) })).filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s);
+  const keep: { p: string; i: number }[] = [];
+  let used = 0;
+  for (const x of ranked) {
+    const piece = x.p.length > max ? x.p.slice(0, max) : x.p;
+    if (used + piece.length > max && keep.length) continue;
+    keep.push({ p: piece, i: x.i });
+    used += piece.length;
+  }
+  return keep.sort((a, b) => a.i - b.i).map((x) => x.p).join("\n\n[...]\n\n");
+}
+
+async function guidesFor(supabase: any, problem: string): Promise<string[]> {
+  try {
+    const words = guideWords(problem);
+    if (!words.length) return [];
+    const { data, error } = await supabase.from("guides")
+      .select("title, summary, body, feature:features(name)")
+      .eq("status", "published").neq("body", "")
+      .textSearch("search", words.join(" | "), { config: "english" })
+      .limit(3);
+    if (error || !data?.length) return [];
+    return data.map((g: any) =>
+      `GUIDE: "${g.title}"${g.feature?.name ? ` (module: ${g.feature.name})` : ""}\n` +
+      (g.summary ? `Summary: ${g.summary}\n` : "") + guideExcerpt(g.body, words));
+  } catch (e) {
+    console.error("chat: guides lookup failed", e);
+    return [];
+  }
+}
