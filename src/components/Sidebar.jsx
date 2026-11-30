@@ -391,9 +391,8 @@ export default function Sidebar({ profile, projects, activeProject, setActivePro
                     return (
                       <div key={p.id}>
                         <NavItem icon={Icon} label={p.name} active={view === home && isActive} onClick={() => { setActiveProject(p); setView(home); }} />
-                        {onProjectView && (
+                        {onProjectView && !isGuides && (
                           <div className="ml-4 pl-2 border-l flex flex-col gap-[2px]" style={{ borderColor: 'var(--hair)' }}>
-                            {isGuides && <NavItem icon={BookOpen} label="Guides" active={view === 'guides'} onClick={() => { setActiveProject(p); setView('guides'); }} />}
                             <NavItem icon={LayoutGrid} label="Board" active={view === 'board'} onClick={() => { setActiveProject(p); setView('board'); }} />
                             <NavItem icon={Layers} label="Modules" active={view === 'features'} onClick={() => { setActiveProject(p); setView('features'); }} />
                           </div>

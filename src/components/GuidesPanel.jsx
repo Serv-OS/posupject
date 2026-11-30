@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, ExternalLink, Plus, Pencil, Trash2 } from 'lucide-react';
+import { BookOpen, ExternalLink, Plus, Pencil, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 // User Guides (Peter, 30 Nov 2026: "I can then compile a list of all user
@@ -22,6 +22,9 @@ export default function GuidesPanel({ project, profile }) {
   const [editing, setEditing] = useState(null); // { id?, feature_id, title, link, newModule }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [openIds, setOpenIds] = useState({});
+  const [showEmpty, setShowEmpty] = useState(false);
+  const toggle = (id) => setOpenIds(o => ({ ...o, [id]: !o[id] }));
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
 
   useEffect(() => { load(); }, [project.id]);
@@ -48,6 +51,8 @@ export default function GuidesPanel({ project, profile }) {
   const shown = modules.filter(m => !q || m.name.toLowerCase().includes(q)
     || (byModule[m.id] || []).some(g => (g.title || '').toLowerCase().includes(q)));
   const covered = modules.filter(m => byModule[m.id]?.length).length;
+  const withGuides = shown.filter(m => byModule[m.id]?.length);
+  const withoutGuides = q ? [] : modules.filter(m => !byModule[m.id]?.length);
   const unlinked = (byModule.none || []).filter(g => !q || (g.title || '').toLowerCase().includes(q));
 
   const startAdd = (m) => setEditing({ feature_id: m?.id || '', title: m ? `${m.name} User Guide` : '', link: '', newModule: '' });
@@ -170,24 +175,52 @@ export default function GuidesPanel({ project, profile }) {
             </form>
           )}
 
-          {shown.map(m => {
-            const list = byModule[m.id] || [];
-            return (
-              <div key={m.id} className="bg-card border border-bdr rounded-xl px-5 py-3" style={{ borderLeft: `4px solid ${m.color || '#E8743C'}` }}>
-                <div className="flex items-center gap-2">
-                  <div className="text-base font-semibold text-paper flex-1">{m.name}</div>
-                  {canWrite && (
-                    <button onClick={() => startAdd(m)} className="px-2 py-1 text-xs text-muted hover:text-paper border border-bdr rounded inline-flex items-center gap-1">
-                      <Plus size={12} /> Guide
-                    </button>
+          {/* FAQ style: one line per module that has a guide; click to open it. */}
+          <div className="bg-card border border-bdr rounded-xl divide-y divide-bdr overflow-hidden">
+            {withGuides.map(m => {
+              const list = byModule[m.id] || [];
+              const open = q ? true : !!openIds[m.id];
+              return (
+                <div key={m.id}>
+                  <button onClick={() => toggle(m.id)} className="w-full px-5 py-3 flex items-center gap-3 text-left hover:bg-[var(--panel-bg)]">
+                    {open ? <ChevronDown size={16} className="text-dim shrink-0" /> : <ChevronRight size={16} className="text-dim shrink-0" />}
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ background: m.color || '#E8743C' }} />
+                    <span className="text-base font-semibold text-paper flex-1">{m.name}</span>
+                    <span className="text-xs text-dim">{list.length} {list.length === 1 ? 'guide' : 'guides'}</span>
+                  </button>
+                  {open && (
+                    <div className="px-5 pb-3 pl-12">
+                      {list.map(g => <GuideRow key={g.id} g={g} />)}
+                      {canWrite && (
+                        <button onClick={() => startAdd(m)} className="mt-1 text-xs text-muted hover:text-paper inline-flex items-center gap-1">
+                          <Plus size={12} /> Another guide for {m.name}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
-                {list.length
-                  ? <div className="mt-1">{list.map(g => <GuideRow key={g.id} g={g} />)}</div>
-                  : <div className="text-xs text-dim mt-1">No guide yet</div>}
-              </div>
-            );
-          })}
+              );
+            })}
+            {!withGuides.length && <div className="px-5 py-6 text-sm text-dim text-center">{q ? 'No guides match.' : 'No guides yet. Press Add guide.'}</div>}
+          </div>
+
+          {withoutGuides.length > 0 && (
+            <div className="text-sm">
+              <button onClick={() => setShowEmpty(v => !v)} className="text-muted hover:text-paper inline-flex items-center gap-1">
+                {showEmpty ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Modules with no guide yet ({withoutGuides.length})
+              </button>
+              {showEmpty && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {withoutGuides.map(m => (
+                    <button key={m.id} disabled={!canWrite} onClick={() => startAdd(m)}
+                      className="px-2.5 py-1 text-xs border border-bdr rounded-full text-muted hover:text-paper hover:border-ember inline-flex items-center gap-1">
+                      {canWrite && <Plus size={11} />} {m.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {unlinked.length > 0 && (
             <div className="bg-card border border-bdr rounded-xl px-5 py-3">
@@ -196,7 +229,6 @@ export default function GuidesPanel({ project, profile }) {
             </div>
           )}
 
-          {!modules.length && <div className="text-sm text-dim text-center py-12">No modules yet. Add one with Add guide.</div>}
         </div>
       </div>
     </div>
