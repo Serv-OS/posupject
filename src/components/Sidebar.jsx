@@ -384,12 +384,16 @@ export default function Sidebar({ profile, projects, activeProject, setActivePro
                   {projects.map(p => {
                     const Icon = PROJECT_ICON[(p.name || '').toLowerCase()] || Package;
                     const isActive = activeProject?.id === p.id;
-                    const onProjectView = isActive && (view === 'board' || view === 'features');
+                    const onProjectView = isActive && (view === 'board' || view === 'features' || view === 'guides');
+                    // The User Guides project opens on its guide list (one row per module).
+                    const isGuides = (p.name || '').toLowerCase() === 'user guides';
+                    const home = isGuides ? 'guides' : 'board';
                     return (
                       <div key={p.id}>
-                        <NavItem icon={Icon} label={p.name} active={view === 'board' && isActive} onClick={() => { setActiveProject(p); setView('board'); }} />
+                        <NavItem icon={Icon} label={p.name} active={view === home && isActive} onClick={() => { setActiveProject(p); setView(home); }} />
                         {onProjectView && (
                           <div className="ml-4 pl-2 border-l flex flex-col gap-[2px]" style={{ borderColor: 'var(--hair)' }}>
+                            {isGuides && <NavItem icon={BookOpen} label="Guides" active={view === 'guides'} onClick={() => { setActiveProject(p); setView('guides'); }} />}
                             <NavItem icon={LayoutGrid} label="Board" active={view === 'board'} onClick={() => { setActiveProject(p); setView('board'); }} />
                             <NavItem icon={Layers} label="Modules" active={view === 'features'} onClick={() => { setActiveProject(p); setView('features'); }} />
                           </div>

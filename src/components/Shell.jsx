@@ -45,6 +45,7 @@ import AccountPanel from './AccountPanel.jsx';
 import Board from './Board.jsx';
 import UsersPanel from './UsersPanel.jsx';
 import FeaturesPanel from './FeaturesPanel.jsx';
+import GuidesPanel from './GuidesPanel.jsx';
 import ItemDetail from './ItemDetail.jsx';
 import CompanyList from './crm/CompanyList.jsx';
 import CompanyDetail from './crm/CompanyDetail.jsx';
@@ -313,6 +314,8 @@ export default function Shell({ session }) {
         return <UsersPanel profile={profile} />;
       case 'features':
         return activeProject ? <FeaturesPanel project={activeProject} profile={profile} /> : null;
+      case 'guides':
+        return activeProject ? <GuidesPanel project={activeProject} profile={profile} /> : null;
       case 'companies':
         return <CompanyList profile={profile} onSelect={(id) => navigateTo('company', id)} />;
       case 'company_detail':

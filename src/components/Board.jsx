@@ -580,9 +580,9 @@ function CreateItemModal({ draft: initial, buckets, members, features, project, 
             </div>
             {features.length > 0 && (
               <div>
-                <label className={label}>Feature</label>
+                <label className={label}>Module</label>
                 <select className={input} value={draft.feature_id} onChange={e => set('feature_id', e.target.value)}>
-                  <option value="">No feature</option>
+                  <option value="">No module</option>
                   {features.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </div>
