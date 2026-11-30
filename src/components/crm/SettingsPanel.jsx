@@ -767,7 +767,7 @@ export default function SettingsPanel({ profile }) {
                             value={r.business_address || ''}
                             onChange={e => upd({ business_address: e.target.value })}
                             onBlur={e => saveRegion(r.code, { business_address: e.target.value || null })}
-                            placeholder="Falls back to the global setting" />
+                            placeholder="The company's own address (left empty, documents show no address)" />
                         </div>
                         {/* Peter, 27 Nov 2026: the UK and US companies are separate,
                             each with its own registration. Printed under the

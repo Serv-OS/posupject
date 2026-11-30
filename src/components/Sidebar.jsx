@@ -5,7 +5,7 @@ import { getRunning, stopTimer, fmtClock } from '../lib/timer';
 import {
   Home, Building2, MapPin, User, Target, Banknote, Box, Rocket, Folder, CheckSquare,
   Ticket, ClipboardList, FileText, LayoutGrid, Sparkles, Flag, BarChart3,
-  Bug, Star, List, Layout, Layers, Package, ChevronRight, Plus, Mail, Calendar, MessageSquare, Clock, Plane, CreditCard, Receipt, TrendingUp,
+  Bug, Star, BookOpen, List, Layout, Layers, Package, ChevronRight, Plus, Mail, Calendar, MessageSquare, Clock, Plane, CreditCard, Receipt, TrendingUp,
   Warehouse, Boxes, PackagePlus, PackageMinus, ShoppingCart, ClipboardCheck, Truck, Factory,
   Settings as SettingsIcon, Users as UsersIcon, FileSignature, PhoneCall, Wallet, Tags, Percent, Landmark,
   Search, PanelLeftClose, PanelLeftOpen, Pin, History, CalendarCheck, GanttChart, KanbanSquare, CalendarDays,
@@ -84,7 +84,7 @@ export const COLLAPSIBLE = [
 // Configured, not visited: templates sit next to Settings.
 const FOOTER_NAV = [['project_templates', 'Project templates', Layers], ['account', 'My Account', User], ['settings', 'Settings', SettingsIcon]];
 
-const PROJECT_ICON = { 'bugs': Bug, 'features': Star, 'todo': List, 'ui changes': Layout, 'modules to build': Layers };
+const PROJECT_ICON = { 'bugs': Bug, 'bugs/features': Bug, 'features': Star, 'user guides': BookOpen, 'todo': List, 'ui changes': Layout, 'modules to build': Layers };
 
 // Map detail views back to the nav item that should stay highlighted
 const ACTIVE_MAP = {
