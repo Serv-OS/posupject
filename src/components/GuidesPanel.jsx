@@ -43,7 +43,7 @@ export default function GuidesPanel({ project, profile }) {
   const byModule = useMemo(() => {
     const map = {};
     guides.forEach(g => { const k = g.feature_id || 'none'; (map[k] = map[k] || []).push(g); });
-    Object.values(map).forEach(l => l.sort((a, b) => (a.title || '').localeCompare(b.title || '')));
+    Object.values(map).forEach(l => l.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || (a.title || '').localeCompare(b.title || '')));
     return map;
   }, [guides]);
 
@@ -78,7 +78,7 @@ export default function GuidesPanel({ project, profile }) {
       } else {
         const { error } = await supabase.from('backlog_items').insert({
           ...row, backlog_project_id: project.id, bucket_id: buckets[0]?.id || null,
-          type: 'task', priority: 'P2', labels: [GUIDE_LABEL], position: 0, created_by: profile.id,
+          type: 'task', priority: 'P2', labels: [GUIDE_LABEL], position: (byModule[featureId] || []).reduce((n, g) => Math.max(n, g.position ?? 0), 0) + 1, created_by: profile.id,
         });
         if (error) throw error;
       }
