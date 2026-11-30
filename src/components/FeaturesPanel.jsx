@@ -89,7 +89,7 @@ export default function FeaturesPanel({ project, profile }) {
   const deleteFeature = async (f) => {
     const count = stats[f.id]?.total || 0;
     let msg = `Delete feature "${f.name}"?`;
-    if (count > 0) msg += `\n\n${count} item${count === 1 ? '' : 's'} tagged with this feature will be untagged (not deleted).`;
+    if (count > 0) msg += `\n\n${count} item${count === 1 ? '' : 's'} tagged with this module will be untagged (not deleted).`;
     if (!confirm(msg)) return;
     await supabase.from('backlog_items').update({ feature_id: null }).eq('feature_id', f.id);
     await supabase.from('features').delete().eq('id', f.id);
@@ -108,8 +108,8 @@ export default function FeaturesPanel({ project, profile }) {
     <div className="h-full flex flex-col">
       <div className="px-6 py-4 border-b border-bdr flex items-center justify-between">
         <div>
-          <div className="text-lg font-bold text-paper">Features</div>
-          <div className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">Shared across all App Build projects · {features.length} features · {untagged} items untagged</div>
+          <div className="text-lg font-bold text-paper">Modules</div>
+          <div className="text-[10px] text-dim font-mono uppercase tracking-[0.18em]">Shared across all App Build projects · {features.length} modules · {untagged} items untagged</div>
         </div>
         {canWrite && !adding && (
           <button onClick={() => setAdding(true)}
@@ -140,7 +140,7 @@ export default function FeaturesPanel({ project, profile }) {
 
           {adding && (
             <form onSubmit={create} className="bg-card border border-ember/30 rounded-xl p-5 space-y-3">
-              <div className="text-sm font-semibold text-paper mb-1">New feature</div>
+              <div className="text-sm font-semibold text-paper mb-1">New module</div>
               <div>
                 <label className={label}>Name</label>
                 <input className={input} value={name} onChange={e => setName(e.target.value)} autoFocus placeholder="e.g. Online Ordering, KDS, Payments"/>
@@ -157,10 +157,10 @@ export default function FeaturesPanel({ project, profile }) {
               </div>
               <div>
                 <label className={label}>Description (optional)</label>
-                <textarea className={input + ' resize-none'} rows={2} value={desc} onChange={e => setDesc(e.target.value)} placeholder="What does this feature cover?"/>
+                <textarea className={input + ' resize-none'} rows={2} value={desc} onChange={e => setDesc(e.target.value)} placeholder="What does this module cover?"/>
               </div>
               <div className="flex gap-2 pt-1">
-                <button type="submit" className="px-4 py-2 bg-ember text-ink rounded text-sm font-semibold hover:bg-ember-deep transition">Create feature</button>
+                <button type="submit" className="px-4 py-2 bg-ember text-ink rounded text-sm font-semibold hover:bg-ember-deep transition">Create module</button>
                 <button type="button" onClick={() => { setAdding(false); setName(''); setDesc(''); }}
                   className="px-4 py-2 bg-card border border-bdr rounded text-sm text-muted">Cancel</button>
               </div>
@@ -170,7 +170,7 @@ export default function FeaturesPanel({ project, profile }) {
           {features.length === 0 && !adding && (
             <div className="text-center py-12 text-dim">
               <div className="text-3xl mb-3 text-ember">&#x25C6;</div>
-              <div className="text-sm">No features yet. Add one to start tagging items.</div>
+              <div className="text-sm">No modules yet. Add one to start tagging items.</div>
             </div>
           )}
 
@@ -181,7 +181,7 @@ export default function FeaturesPanel({ project, profile }) {
             if (isEditing) {
               return (
                 <form key={f.id} onSubmit={saveEdit} className="bg-card border border-ember/30 rounded-xl p-5 space-y-3">
-                  <div className="text-sm font-semibold text-paper mb-1">Edit feature</div>
+                  <div className="text-sm font-semibold text-paper mb-1">Edit module</div>
                   <div>
                     <label className={label}>Name</label>
                     <input className={input} value={editName} onChange={e => setEditName(e.target.value)} autoFocus/>

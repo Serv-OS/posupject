@@ -391,7 +391,7 @@ export default function Sidebar({ profile, projects, activeProject, setActivePro
                         {onProjectView && (
                           <div className="ml-4 pl-2 border-l flex flex-col gap-[2px]" style={{ borderColor: 'var(--hair)' }}>
                             <NavItem icon={LayoutGrid} label="Board" active={view === 'board'} onClick={() => { setActiveProject(p); setView('board'); }} />
-                            <NavItem icon={Star} label="Features" active={view === 'features'} onClick={() => { setActiveProject(p); setView('features'); }} />
+                            <NavItem icon={Layers} label="Modules" active={view === 'features'} onClick={() => { setActiveProject(p); setView('features'); }} />
                           </div>
                         )}
                       </div>
