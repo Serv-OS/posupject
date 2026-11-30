@@ -302,6 +302,31 @@ body {
 .prose-tight ul, .prose-tight ol { margin: 0.3em 0; padding-left: 1.5em; }
 .prose-tight a { color: rgb(var(--c-primary-deep)); text-decoration: underline; }
 
+/* User Guides: a readable page, not a ticket note. */
+.guide-body { color: rgb(var(--c-text)); font-size: 15px; line-height: 1.65; }
+.guide-body > * + * { margin-top: 0.75em; }
+.guide-body h1 { font-size: 1.5em; font-weight: 700; margin-top: 1.4em; }
+.guide-body h2 { font-size: 1.3em; font-weight: 700; margin-top: 1.6em; padding-bottom: 0.25em; border-bottom: 1px solid var(--bdr); scroll-margin-top: 16px; }
+.guide-body h3 { font-size: 1.1em; font-weight: 700; margin-top: 1.2em; scroll-margin-top: 16px; }
+.guide-body h4 { font-weight: 700; margin-top: 1em; }
+.guide-body ul, .guide-body ol { padding-left: 1.6em; }
+.guide-body ul { list-style: disc; }
+.guide-body ol { list-style: decimal; }
+.guide-body li + li { margin-top: 0.3em; }
+.guide-body li::marker { color: rgb(var(--c-muted)); font-weight: 600; }
+.guide-body a { color: rgb(var(--c-primary-deep)); text-decoration: underline; }
+.guide-body strong { font-weight: 700; }
+.guide-body code { background: var(--ink-soft); padding: 1px 5px; border-radius: 4px; font-size: 0.9em; }
+.guide-body pre { background: var(--ink-soft); padding: 12px; border-radius: 8px; overflow-x: auto; }
+.guide-body img { max-width: 100%; border-radius: 10px; border: 1px solid var(--bdr); }
+.guide-body hr { border: 0; border-top: 1px solid var(--bdr); margin: 1.5em 0; }
+.guide-callout { display: flex; gap: 10px; padding: 12px 14px; border-radius: 10px; border: 1px solid; }
+.guide-callout p { margin: 0; }
+.guide-tip { background: rgb(var(--c-primary) / 0.08); border-color: rgb(var(--c-primary) / 0.3); }
+.guide-tip > svg { color: rgb(var(--c-primary-deep)); }
+.guide-warn { background: rgb(239 68 68 / 0.08); border-color: rgb(239 68 68 / 0.3); }
+.guide-warn > svg { color: rgb(220 38 38); }
+
 /* Notification popover: opaque, never translucent. Over a busy page (and
    especially on a phone) the glass let content bleed through and the list
    became unreadable. */
