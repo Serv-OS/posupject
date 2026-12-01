@@ -811,6 +811,8 @@ function ScheduleModal({ schedule, companies, locations, contacts, products = []
       ? await supabase.from('recurring_invoices').update(row).eq('id', s.id)
       : await supabase.from('recurring_invoices').insert(row);
     if (error) { alert(error.message); return; }
+    // Send the venue's plan to ServOS straight away (the daily run does it too).
+    supabase.functions.invoke('servos-plan-sync', { body: {} }).catch(() => {});
     onSaved();
   };
 

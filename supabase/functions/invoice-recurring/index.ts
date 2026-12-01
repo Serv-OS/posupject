@@ -10,6 +10,7 @@
 // Idempotent: next_run moves forward after generation, so repeat calls no-op.
 // Deployed --no-verify-jwt (cron has no JWT); uses the service role internally.
 
+import { syncServosPlans } from "../_shared/servosPlan.ts";
 import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -228,7 +229,11 @@ serve(async (req) => {
     // ── Pass 3: charge saved cards ─────────────────────────────────────────
     const charges = await chargePass(supabase, todayLondon, todayPacific);
 
-    return json({ generated: results.length, results, sent: sends.length, sends, charged: charges.length, charges });
+    // ── Pass 4: each venue's plan to ServOS (never fails the run) ─────────
+    const plans = await syncServosPlans(supabase);
+    if (!plans.ok) console.error(`invoice-recurring: plan sync: ${plans.error}`);
+
+    return json({ generated: results.length, results, sent: sends.length, sends, charged: charges.length, charges, plans });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }
