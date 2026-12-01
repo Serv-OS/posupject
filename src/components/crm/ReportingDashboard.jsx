@@ -795,22 +795,22 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="text-[10px] font-mono uppercase tracking-[0.18em] text-dim">
-                            <th className="text-left font-medium pb-2">Stream</th>
-                            <th className="text-right font-medium pb-2">Won</th>
-                            <th className="text-right font-medium pb-2">In play</th>
-                            <th className="text-right font-medium pb-2">Kind</th>
+                            <th className="text-left font-medium pb-2">What we sell</th>
+                            <th className="text-right font-medium pb-2">Signed</th>
+                            <th className="text-right font-medium pb-2">Still open</th>
+                            <th className="text-right font-medium pb-2">Counted</th>
                           </tr>
                         </thead>
                         <tbody>
                           {[
-                            ['SaaS', m.wonSaas, m.openSaas, 'a year'],
-                            ['Payments, on deals', m.wonPayments, m.openPayments, 'a year'],
-                            ['Payments, on rate cards', 0, m.cardArr, 'a year'],
-                            ['Hardware and services', m.wonOneOff, m.openOneOff, 'one-off'],
+                            ['Software (monthly plans)', m.wonSaas, m.openSaas, 'per year'],
+                            ['Card processing: our margin, as typed on the deals', m.wonPayments, m.openPayments, 'per year'],
+                            ['Card processing: our margin, worked out from each site\'s card rates', null, m.cardArr, 'per year'],
+                            ['Hardware and set up', m.wonOneOff, m.openOneOff, 'once'],
                           ].map(([l, w, o, kind]) => (
                             <tr key={l} className="border-t border-bdr">
                               <td className="py-2 text-paper">{l}</td>
-                              <td className="py-2 text-right font-mono text-paper">{fmt(w)}</td>
+                              <td className="py-2 text-right font-mono text-paper">{w == null ? '' : fmt(w)}</td>
                               <td className="py-2 text-right font-mono text-muted">{fmt(o)}</td>
                               <td className="py-2 text-right text-[11px] text-dim">{kind}</td>
                             </tr>
@@ -818,9 +818,9 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                         </tbody>
                       </table>
                       <div className="text-[11px] text-dim mt-3">
-                        SaaS and payments are annual recurring, counted once at their yearly rate. Payments is our margin: what the customer pays us
-                        minus what the processing costs us. The two payments lines are different things and should not be added together: the first is
-                        what deals carry, the second is what the rate cards are worth.
+                        These are <b>estimates from deals</b>, not money received: see <b>Card processing</b> for real card figures from Adyen.
+                        Software and card processing are shown as a year's worth. Card processing margin is what the site pays us for card payments
+                        less what they cost us. The two card lines are two ways of estimating the same thing, so never add them together.
                       </div>
                     </div>
                   </div>
