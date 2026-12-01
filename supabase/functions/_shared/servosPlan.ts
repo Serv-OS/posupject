@@ -31,26 +31,36 @@ export function planFromName(name: string): PlanKey | null {
   return null;
 }
 
-/** { plan, extra_devices, hubrise } from a monthly invoice's lines, or null when it bills no licence. */
-export function planFromLines(lines: any[], currency = "GBP"): { plan: PlanKey; extra_devices: number; hubrise: boolean } | null {
+/** { plan, extra_devices, hubrise, monthly_fee } from monthly lines, or null when they bill no licence.
+ *  monthly_fee is what the CRM really bills a month (licence + extras + HubRise),
+ *  so ServOS shows the real price even when it is not a list price (Mozz $349).
+ *  plan is null when neither the name nor the price says which plan. */
+export function planFromLines(lines: any[], currency = "GBP"): { plan: PlanKey | null; extra_devices: number; hubrise: boolean; monthly_fee: number } | null {
   const cur = String(currency || "GBP").toUpperCase() === "USD" ? "USD" : "GBP";
   let plan: PlanKey | null = null;
+  let licence = false;
+  let fee = 0;
   let extra = 0;
   let hubrise = false;
   for (const l of Array.isArray(lines) ? lines : []) {
     const name = String(l?.name ?? l?.description ?? "");
     const qty = Math.max(0, Math.round(Number(l?.qty ?? l?.quantity ?? 1) || 0));
-    if (/hub\s*rise/i.test(name)) { hubrise = true; continue; }
-    if (/(extra|additional)\s+(pos\s+)?(device|terminal|till|licen[cs]e)s?/i.test(name)) { extra += qty; continue; }
-    if (!plan && isLicence(name)) {
-      plan = planFromName(name) ?? PRICE_PLAN[cur][Math.round(Number(l?.unit_price) || 0)] ?? null;
+    const lineFee = qty * (Number(l?.unit_price) || 0) * (1 - (Number(l?.discount_pct ?? 0) || 0) / 100);
+    if (/hub\s*rise/i.test(name)) { hubrise = true; fee += lineFee; continue; }
+    if (/(extra|additional)\s+(pos\s+)?(device|terminal|till|licen[cs]e)s?/i.test(name)) { extra += qty; fee += lineFee; continue; }
+    if (isLicence(name)) {
+      licence = true;
+      fee += lineFee;
+      if (!plan) plan = planFromName(name) ?? PRICE_PLAN[cur][Math.round(Number(l?.unit_price) || 0)] ?? null;
     }
   }
-  return plan ? { plan, extra_devices: extra, hubrise } : null;
+  return licence ? { plan, extra_devices: extra, hubrise, monthly_fee: Math.round(fee * 100) / 100 } : null;
 }
 
-/** One entry per venue code: the most recently changed active monthly invoice wins. */
-export function venuesFromRecurring(rows: any[]): any[] {
+/** One entry per venue code: the most recently changed active monthly invoice
+ *  wins; a venue with none uses its newest WON quote's monthly lines (a site
+ *  that has signed but has not had its first monthly invoice yet). */
+export function venuesFromRecurring(rows: any[], wonQuotes: any[] = []): any[] {
   const best = new Map<string, any>();
   for (const r of rows || []) {
     const code = String(r?.location?.venue_code ?? "").trim().toUpperCase();
@@ -61,7 +71,20 @@ export function venuesFromRecurring(rows: any[]): any[] {
   const out: any[] = [];
   for (const [code, r] of best) {
     const p = planFromLines(r.lines, r.currency);
-    if (p) out.push({ venue_code: code, currency: String(r.currency || "GBP").toUpperCase(), ...p });
+    if (p) out.push({ venue_code: code, currency: String(r.currency || "GBP").toUpperCase(), source: "monthly_invoice", ...p });
+  }
+  const done = new Set(out.map((o) => o.venue_code));
+  const newestQuote = new Map<string, any>();
+  for (const q of wonQuotes || []) {
+    const code = String(q?.location?.venue_code ?? "").trim().toUpperCase();
+    if (!code || done.has(code)) continue;
+    const prev = newestQuote.get(code);
+    if (!prev || String(q.updated_at || q.created_at || "") > String(prev.updated_at || prev.created_at || "")) newestQuote.set(code, q);
+  }
+  for (const [code, q] of newestQuote) {
+    const monthly = (q.lines || []).filter((l: any) => String(l?.billing_type || "monthly") === "monthly");
+    const p = planFromLines(monthly, q.currency);
+    if (p) out.push({ venue_code: code, currency: String(q.currency || "GBP").toUpperCase(), source: `quote ${q.quote_number}`, ...p });
   }
   return out;
 }
@@ -76,12 +99,18 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
     const { data, error } = await supabase.from("recurring_invoices")
       .select("id, active, currency, lines, updated_at, created_at, location:locations(venue_code)").eq("active", true);
     if (error) return { ok: false, sent: 0, error: error.message };
-    const venues = venuesFromRecurring(data || []);
+    const { data: won, error: qErr } = await supabase.from("quotes")
+      .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, billing_type)")
+      .in("status", ["won", "paid"]);
+    if (qErr) return { ok: false, sent: 0, error: qErr.message };
+    const venues = venuesFromRecurring(data || [], won || []);
+    // Never send an empty "complete" list: ServOS would set every fee to 0.
     if (!venues.length) return { ok: true, sent: 0, results: [] };
     const res = await fetch(SERVOS_URL(), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-servos-billing-secret": secret },
-      body: JSON.stringify({ action: "crm_plan_sync", venues }),
+      // complete: this is every venue the CRM bills; ServOS sets the rest to 0.
+      body: JSON.stringify({ action: "crm_plan_sync", venues, complete: true }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, sent: venues.length, error: j?.error || `HTTP ${res.status}` };
