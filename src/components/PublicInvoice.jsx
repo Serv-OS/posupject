@@ -293,8 +293,11 @@ export default function PublicInvoice({ token }) {
           </div>
         )}
       </div>
-      <div className="text-center pt-4">
-        <a href="/account" className="text-sm font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2">Manage your card and invoices</a>
+      <div className="mt-4 bg-white rounded-2xl border border-slate-200 border-l-4 px-6 py-4" style={{ borderLeftColor: accent }}>
+        <div className="text-sm font-bold text-slate-900">Your billing account</div>
+        <div className="text-sm text-slate-600 mt-1">See all your invoices, pay, and change or remove your saved card. Sign in with your email address.</div>
+        <a href="/account" className="inline-block mt-3 px-4 py-2 rounded-lg border-2 text-sm font-semibold" style={{ borderColor: accent, color: accent }}>Open my billing account</a>
+        <div className="text-xs text-slate-500 mt-3">Use ServOS? It is also in your Back Office under <b>Settings &gt; Billing</b>.</div>
       </div>
       {seller.footer && <div className="text-center text-[11px] text-slate-500 whitespace-pre-line pt-3 px-2">{seller.footer}</div>}
       <div className="text-center text-[10px] text-slate-300 pt-3">Powered by ServOS</div>

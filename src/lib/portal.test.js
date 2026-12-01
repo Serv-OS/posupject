@@ -128,10 +128,21 @@ describe('invoice email', () => {
   it('links to the portal on the same site', () => {
     const { html } = invoiceEmailHtml({ invoice_number: 1, total: 10, currency: 'GBP' }, {}, 'https://posupject.vercel.app/i/abc');
     expect(html).toContain('href="https://posupject.vercel.app/account"');
-    expect(html).toContain('Manage your card and invoices');
+    expect(html).toContain('Open my billing account');
   });
   it('leaves the link out when the invoice link is not a pay page', () => {
     const { html } = invoiceEmailHtml({ invoice_number: 1, total: 10, currency: 'GBP' }, {}, '');
     expect(html).not.toContain('/account');
+  });
+});
+
+import { portalLine, defaultPortalUrl } from './invoicePdf';
+describe('invoice PDF billing account line', () => {
+  it('names the portal and the Back Office page', () => {
+    const t = portalLine('https://crm.test/account');
+    expect(t).toContain('https://crm.test/account');
+    expect(t).toContain('Settings > Billing');
+    expect(portalLine('')).toBe('');
+    expect(typeof defaultPortalUrl()).toBe('string');
   });
 });

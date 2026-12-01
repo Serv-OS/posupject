@@ -229,6 +229,16 @@ function drawFooter(ctx, seller = {}, label) {
   doc.setPage(pages)
 }
 
+// The customer billing portal: the CRM's own site + /account. In a browser
+// that is this page's origin; in tests there is none, so no block is drawn.
+export function defaultPortalUrl() {
+  try { const o = globalThis.location?.origin; return o && /^https?:/.test(o) ? `${o}/account` : '' } catch { return '' }
+}
+export function portalLine(url) {
+  if (!url) return ''
+  return `See all your invoices, pay, and change or remove your saved card at ${url} (sign in with your email address). Use ServOS? It is also in your Back Office under Settings > Billing.`
+}
+
 // ── Invoice ──────────────────────────────────────────────────────────────────
 // allocations (optional): the credit applied to this invoice from other
 // invoices' credit notes, as credit_allocations rows or the public page's rows,
@@ -236,7 +246,7 @@ function drawFooter(ctx, seller = {}, label) {
 // removed_at }. Removed ones are left out. Each prints as "Credit applied
 // CN-1001" above the balance due. Without them, inv.amount_allocated (or
 // totals.allocated) still prints as one "Credit applied" row.
-export async function buildInvoiceDoc({ inv = {}, lines = [], totals = {}, seller = {}, billTo = {}, allocations = [], fmt, taxLabel = 'Tax', dateLocale = 'en-US' }) {
+export async function buildInvoiceDoc({ inv = {}, lines = [], totals = {}, seller = {}, billTo = {}, allocations = [], fmt, taxLabel = 'Tax', dateLocale = 'en-US', portalUrl = defaultPortalUrl() }) {
   const money = moneyFn(fmt)
   const ctx = startDoc(seller)
   const number = inv.invoice_number ?? inv.number ?? ''
@@ -310,6 +320,7 @@ export async function buildInvoiceDoc({ inv = {}, lines = [], totals = {}, selle
 
   drawBlock(ctx, 'NOTES', inv.notes)
   drawBlock(ctx, 'TERMS', inv.terms)
+  drawBlock(ctx, 'YOUR BILLING ACCOUNT', portalLine(portalUrl))
   drawFooter(ctx, seller, `INV-${number}`)
   return ctx.doc
 }

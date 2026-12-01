@@ -222,7 +222,13 @@ export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { pa
     <div><a href="${link}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">${opts.paid || (creditParts.length && left <= 0) ? "View invoice" : "View &amp; pay invoice"}</a></div>
     <div style="font-size:12px;color:#999;margin-top:16px">Or copy this link: <a href="${link}" style="color:${accent}">${link}</a></div>
   </div>
-  ${account ? `<div style="font-size:13px;margin-top:14px"><a href="${account}" style="color:${accent};font-weight:600">Manage your card and invoices</a></div>` : ""}
+  ${account ? `<div style="border:1px solid #e5e5e5;border-left:4px solid ${accent};border-radius:10px;padding:14px 16px;margin-top:16px;font-size:14px;color:#1a1a1a">
+    <div style="font-weight:700;margin-bottom:4px">Your billing account</div>
+    <div style="color:#555;margin-bottom:10px">See all your invoices, pay, and change or remove your saved card. Sign in with this email address.</div>
+    <a href="${account}" style="display:inline-block;border:2px solid ${accent};color:${accent};text-decoration:none;font-weight:600;padding:8px 18px;border-radius:8px">Open my billing account</a>
+    <div style="font-size:12px;color:#999;margin-top:8px"><a href="${account}" style="color:${accent}">${account}</a></div>
+    <div style="font-size:12px;color:#777;margin-top:8px">Use ServOS? It is also in your Back Office under <b>Settings &gt; Billing</b>.</div>
+  </div>` : ""}
   <div style="font-size:12px;color:#999;margin-top:18px">${name}${seller.business_email ? ` · ${seller.business_email}` : ""}${seller.business_phone ? ` · ${seller.business_phone}` : ""}</div>
 </div>`;
   return { subject, html };
