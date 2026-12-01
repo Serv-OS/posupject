@@ -645,7 +645,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
 
       <div className="px-6 py-2 border-b border-bdr flex gap-1 overflow-x-auto">
         {tabBtn('money', 'What we make')}
-        {tabBtn('cards', 'Card money')}
+        {tabBtn('cards', 'Card processing')}
         {tabBtn('leads', 'Leads')}
         {tabBtn('pipeline', 'Pipeline')}
         {tabBtn('sales', 'Sales')}

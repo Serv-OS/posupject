@@ -1,4 +1,4 @@
-// Reporting, Card money (1 Dec 2026). Each venue's card payments for one month,
+// Reporting, Card processing (1 Dec 2026). Each venue's card payments for one month,
 // read live from ServOS's copy of every Adyen payment, so it is right at any
 // time. What the venue paid in card fees, what Adyen cost, FranPOS's share and
 // what ServOS keeps. Pounds and dollars are never added together.
