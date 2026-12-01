@@ -12,7 +12,6 @@
 //
 // Service role, so nothing here may return a row the code's company does not own.
 
-import { customerUrl } from "../_shared/customerUrl.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cardsOn } from "../_shared/billingCards.ts";
 import { VISIBLE_STATUSES } from "../_shared/portal.ts";
@@ -24,7 +23,10 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { autoRefreshToken: false, persistSession: false } });
-const BASE = customerUrl();
+// ServOS (bo-billing, _shared/boBillingRules.js CRM_SITE) only passes on links
+// that start with the address it trusts. Until ServOS also trusts
+// billing.serv-os.app, keep the old address here; then set SERVOS_LINK_BASE.
+const BASE = (Deno.env.get("SERVOS_LINK_BASE") || "https://posupject.vercel.app").replace(/\/$/, "");
 
 /** The currency this company is billed in: its schedule, else its latest invoice, else GBP (as customer-portal). */
 async function currencyOf(companyId: string): Promise<string> {
