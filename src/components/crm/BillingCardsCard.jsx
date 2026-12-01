@@ -51,6 +51,16 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
     setBusy('');
   };
 
+  // The portal is the same for every customer: they sign in with an email
+  // that is on a contact linked to this company (or one of its sites).
+  const copyPortal = async () => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/account`);
+      setCopied('portal');
+      setTimeout(() => setCopied(''), 2500);
+    } catch { alert(`${window.location.origin}/account`); }
+  };
+
   const remove = async (card) => {
     if (!confirm(`Remove ${cardLabel(card)}? Software invoices will no longer be charged automatically until a new card is added.`)) return;
     setBusy(`rm-${card.id}`);
@@ -112,6 +122,18 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
           })}
         </div>
       )}
+      <div className="px-4 py-2.5 border-t border-bdr flex items-center gap-2 text-xs">
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-paper">Customer portal</div>
+          <div className="text-dim">The customer signs in with their email to see invoices and change their card.</div>
+        </div>
+        <button onClick={copyPortal}
+          className="text-ember hover:text-ember-deep font-medium shrink-0">
+          {copied === 'portal' ? 'Link copied' : 'Copy portal link'}
+        </button>
+        <a href="/account" target="_blank" rel="noreferrer"
+          className="text-muted hover:text-paper font-medium shrink-0">Open</a>
+      </div>
     </div>
   );
 }
