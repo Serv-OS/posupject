@@ -1,3 +1,4 @@
+import { customerHostRedirect } from './lib/customerHost';
 import { useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { loadBranding } from './lib/branding';
@@ -12,6 +13,10 @@ import CustomerPortal from './components/CustomerPortal.jsx';
 import BankCallback from './components/BankCallback.jsx';
 import BookingPage from './components/BookingPage.jsx';
 import OnboardingPack from './components/OnboardingPack.jsx';
+
+// On the customer address, anything that is not a customer page goes to /account.
+const hostRedirect = typeof window !== 'undefined' ? customerHostRedirect(window.location.hostname, window.location.pathname) : null;
+if (hostRedirect) window.location.replace(hostRedirect);
 
 export default function App() {
   const [session, setSession] = useState(null);
