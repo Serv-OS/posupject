@@ -3,6 +3,7 @@
 // CRM_BILLING_SECRET). Read live each time, so the figures are always current.
 // Auth: a signed in CRM user (any role that can see Reporting).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { priceAtCrmRates } from "../_shared/cardRates.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -40,9 +41,18 @@ Deno.serve(async (req) => {
     ? await supabase.from("locations").select("id, name, venue_code, company:companies(name)").in("venue_code", codes)
     : { data: [] };
   const byCode = new Map((locs || []).map((l: any) => [String(l.venue_code).toUpperCase(), l]));
+  // Each venue's Card processing rates (per card type) from its processing account.
+  const locIds = (locs || []).map((l: any) => l.id);
+  const { data: accts } = locIds.length
+    ? await supabase.from("processing_accounts").select("id, location_id, rates:processing_rates(category, our_rate_pct, our_txn_fee, buy_rate_pct, buy_txn_fee)").in("location_id", locIds)
+    : { data: [] };
+  const ratesByLoc = new Map((accts || []).map((a: any) => [a.location_id, a.rates || []]));
   const venues = (data.venues || []).map((v: any) => {
     const l: any = byCode.get(v.venue_code);
-    return { ...v, name: l?.name || null, company: l?.company?.name || null, location_id: l?.id || null };
+    const rates = l ? ratesByLoc.get(l.id) : null;
+    const crm = rates && rates.length ? priceAtCrmRates(v.by_type || {}, rates) : null;
+    const { by_type, ...rest } = v;
+    return { ...rest, name: l?.name || null, company: l?.company?.name || null, location_id: l?.id || null, crm };
   });
   return json({ ok: true, month, buy: data.buy, read: data.read, venues });
 });

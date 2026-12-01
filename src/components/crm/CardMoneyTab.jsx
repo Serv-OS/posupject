@@ -9,6 +9,18 @@ import { cardMoneyTotals, monthOptions } from '../../lib/cardMoney';
 const money = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP' }).format((Number(minor) || 0) / 100);
 const whole = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP', maximumFractionDigits: 0 }).format((Number(minor) || 0) / 100);
 
+function CrmCheck({ v }) {
+  if (!v.crm) return <span className="text-dim text-xs">no rates in CRM</span>;
+  const exp = v.crm.at_our_rates;
+  const off = exp > 0 ? Math.abs(v.venue_fees - exp) / exp : (v.venue_fees > 0 ? 1 : 0);
+  return (
+    <div>
+      <div className={off > 0.02 ? 'text-red-500' : 'text-paper'}>{money(exp, v.currency)}</div>
+      <div className="text-[11px] text-dim">{off > 0.02 ? `${v.venue_fees > exp ? 'charged' : 'under'} ${money(Math.abs(v.venue_fees - exp), v.currency)}` : 'matches'}{v.crm.missing_types.length ? ` · no rate for ${v.crm.missing_types.join(', ')}` : ''}</div>
+    </div>
+  );
+}
+
 export default function CardMoneyTab() {
   const months = monthOptions(new Date(), 12);
   const [month, setMonth] = useState(months[0].value);
@@ -65,26 +77,27 @@ export default function CardMoneyTab() {
             <thead>
               <tr className="text-[11px] uppercase tracking-wider text-dim text-right">
                 <th className="text-left px-4 py-3">Venue</th><th className="px-3">Payments</th><th className="px-3">Takings</th>
-                <th className="px-3">Fees paid</th><th className="px-3">Rate</th><th className="px-3">Adyen cost</th><th className="px-3">FranPOS</th><th className="px-4">ServOS keeps</th>
+                <th className="px-3">Fees paid</th><th className="px-3">At our CRM rates</th><th className="px-3">Adyen cost</th><th className="px-3">FranPOS</th><th className="px-3">ServOS keeps</th><th className="px-4">CRM expected margin</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-bdr">
-              {data.venues.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-dim">No card payments this month.</td></tr>}
+              {data.venues.length === 0 && <tr><td colSpan={9} className="p-6 text-center text-dim">No card payments this month.</td></tr>}
               {data.venues.map(v => (
                 <tr key={`${v.venue_code}|${v.currency}`} className="text-right tabular-nums">
                   <td className="text-left px-4 py-2.5"><div className="text-paper">{v.name || (v.venue_code === 'NO VENUE' ? 'Not linked to a venue' : v.venue_code)}</div><div className="text-[11px] text-dim">{v.venue_code}{v.company ? ` · ${v.company}` : ''}</div></td>
                   <td className="px-3">{v.payments.toLocaleString('en-GB')}</td>
                   <td className="px-3">{whole(v.volume, v.currency)}</td>
                   <td className="px-3">{money(v.venue_fees, v.currency)}</td>
-                  <td className="px-3 text-dim">{v.volume ? `${(v.venue_fees / v.volume * 100).toFixed(2)}%` : ''}</td>
+                  <td className="px-3"><CrmCheck v={v} /></td>
                   <td className="px-3">{money(v.adyen_cost, v.currency)}{v.adyen_cost_estimated ? '*' : ''}</td>
                   <td className="px-3">{money(v.franpos, v.currency)}</td>
-                  <td className={`px-4 font-semibold ${v.servos_keeps < 0 ? 'text-red-500' : 'text-paper'}`}>{money(v.servos_keeps, v.currency)}</td>
+                  <td className={`px-3 font-semibold ${v.servos_keeps < 0 ? 'text-red-500' : 'text-paper'}`}>{money(v.servos_keeps, v.currency)}</td>
+                  <td className="px-4 text-muted">{v.crm ? money(v.crm.at_our_rates - v.crm.at_buy_rates, v.currency) : ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="px-4 py-2 text-[11px] text-dim border-t border-bdr">* Adyen has not reported its cost for every payment yet, so the rest is estimated at the same cost per pound. It firms up as Adyen's reports arrive. {data.read?.toLocaleString('en-GB')} payments read.</div>
+          <div className="px-4 py-2 text-[11px] text-dim border-t border-bdr"><b>Fees paid</b> is what Adyen actually took from the venue. <b>At our CRM rates</b> is the same payments priced at the rates on the venue's Card processing page; red means they differ by more than 2%, so the rates in ServOS and the CRM need matching. <b>CRM expected margin</b> uses the CRM buy rates; <b>ServOS keeps</b> uses Adyen's real costs. * Adyen has not reported its cost for every payment yet, so the rest is estimated at the same cost per pound. It firms up as Adyen's reports arrive. {data.read?.toLocaleString('en-GB')} payments read.</div>
         </div>
       )}
     </div>
