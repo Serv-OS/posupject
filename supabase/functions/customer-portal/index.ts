@@ -195,7 +195,8 @@ Deno.serve(async (req) => {
           invoices: sortInvoices((invoices || []).filter((i: any) => i.company_id === co.id).map(portalInvoice)),
         });
       }
-      return json({ email, ...(await seller()), companies: out });
+      // The signed in email last: seller() also carries an email (the business one).
+      return json({ ...(await seller()), email, companies: out });
     }
 
     if (action === "change_card") {
