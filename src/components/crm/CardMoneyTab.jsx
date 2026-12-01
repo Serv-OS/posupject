@@ -1,0 +1,92 @@
+// Reporting, Card money (1 Dec 2026). Each venue's card payments for one month,
+// read live from ServOS's copy of every Adyen payment, so it is right at any
+// time. What the venue paid in card fees, what Adyen cost, FranPOS's share and
+// what ServOS keeps. Pounds and dollars are never added together.
+import { useEffect, useState } from 'react';
+import { supabase } from '../../lib/supabase';
+import { cardMoneyTotals, monthOptions } from '../../lib/cardMoney';
+
+const money = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP' }).format((Number(minor) || 0) / 100);
+const whole = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP', maximumFractionDigits: 0 }).format((Number(minor) || 0) / 100);
+
+export default function CardMoneyTab() {
+  const months = monthOptions(new Date(), 12);
+  const [month, setMonth] = useState(months[0].value);
+  const [data, setData] = useState(null);
+  const [err, setErr] = useState(null);
+
+  useEffect(() => {
+    let live = true;
+    setData(null); setErr(null);
+    supabase.functions.invoke('card-figures', { body: { month } }).then(({ data: d, error }) => {
+      if (!live) return;
+      if (error || d?.error) setErr(d?.error || error?.message || 'Could not load');
+      else setData(d);
+    });
+    return () => { live = false; };
+  }, [month]);
+
+  const totals = data ? cardMoneyTotals(data.venues) : [];
+  const fixed = data?.buy ? `${data.buy.percent}% + ${data.buy.fixedMinor} a payment` : '';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="text-sm text-muted flex-1 min-w-[260px]">Card payments taken by our venues, read live from Adyen's records in ServOS. <b className="text-paper">ServOS keeps</b> = card fees the venue paid, less Adyen's cost, less FranPOS's share ({fixed || 'their buy rate'}).</div>
+        <select value={month} onChange={e => setMonth(e.target.value)} className="px-3 py-2 rounded-lg border border-bdr bg-card text-paper text-sm">
+          {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+        </select>
+      </div>
+
+      {err && <div className="glass-card rounded-2xl p-5 text-sm text-red-500">{err}</div>}
+      {!data && !err && <div className="glass-card rounded-2xl p-6 text-sm text-dim text-center">Reading every card payment for the month…</div>}
+
+      {data && totals.map(t => (
+        <div key={t.currency} className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          {[
+            ['Card takings', whole(t.volume, t.currency), `${t.payments.toLocaleString('en-GB')} payments`],
+            ['Card fees venues paid', money(t.venue_fees, t.currency), t.volume ? `${(t.venue_fees / t.volume * 100).toFixed(2)}% of takings` : ''],
+            ['Adyen cost', money(t.adyen_cost, t.currency), t.estimated ? 'part estimated: Adyen has not reported every payment yet' : 'from Adyen\'s reports'],
+            ['FranPOS share', money(t.franpos, t.currency), 'from the buy rate on file'],
+            ['ServOS keeps', money(t.servos_keeps, t.currency), t.servos_keeps < 0 ? 'a loss this month' : 'our card income'],
+          ].map(([label, value, sub]) => (
+            <div key={label} className="glass-card rounded-2xl p-4">
+              <div className="text-[11px] uppercase tracking-wider text-dim">{label} ({t.currency})</div>
+              <div className={`text-xl font-bold mt-1 ${label === 'ServOS keeps' ? (t.servos_keeps < 0 ? 'text-red-500' : 'text-emerald-500') : 'text-paper'}`}>{value}</div>
+              <div className="text-[11px] text-dim mt-1">{sub}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+
+      {data && (
+        <div className="glass-card rounded-2xl overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-[11px] uppercase tracking-wider text-dim text-right">
+                <th className="text-left px-4 py-3">Venue</th><th className="px-3">Payments</th><th className="px-3">Takings</th>
+                <th className="px-3">Fees paid</th><th className="px-3">Rate</th><th className="px-3">Adyen cost</th><th className="px-3">FranPOS</th><th className="px-4">ServOS keeps</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-bdr">
+              {data.venues.length === 0 && <tr><td colSpan={8} className="p-6 text-center text-dim">No card payments this month.</td></tr>}
+              {data.venues.map(v => (
+                <tr key={`${v.venue_code}|${v.currency}`} className="text-right tabular-nums">
+                  <td className="text-left px-4 py-2.5"><div className="text-paper">{v.name || (v.venue_code === 'NO VENUE' ? 'Not linked to a venue' : v.venue_code)}</div><div className="text-[11px] text-dim">{v.venue_code}{v.company ? ` · ${v.company}` : ''}</div></td>
+                  <td className="px-3">{v.payments.toLocaleString('en-GB')}</td>
+                  <td className="px-3">{whole(v.volume, v.currency)}</td>
+                  <td className="px-3">{money(v.venue_fees, v.currency)}</td>
+                  <td className="px-3 text-dim">{v.volume ? `${(v.venue_fees / v.volume * 100).toFixed(2)}%` : ''}</td>
+                  <td className="px-3">{money(v.adyen_cost, v.currency)}{v.adyen_cost_estimated ? '*' : ''}</td>
+                  <td className="px-3">{money(v.franpos, v.currency)}</td>
+                  <td className={`px-4 font-semibold ${v.servos_keeps < 0 ? 'text-red-500' : 'text-paper'}`}>{money(v.servos_keeps, v.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="px-4 py-2 text-[11px] text-dim border-t border-bdr">* Adyen has not reported its cost for every payment yet, so the rest is estimated at the same cost per pound. It firms up as Adyen's reports arrive. {data.read?.toLocaleString('en-GB')} payments read.</div>
+        </div>
+      )}
+    </div>
+  );
+}

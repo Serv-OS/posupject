@@ -1,4 +1,5 @@
 import { DEAL_STAGE_KEYS } from '../../lib/dealStages';
+import CardMoneyTab from './CardMoneyTab';
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { paymentsArrFromRates } from '../../lib/paymentsArr';
@@ -644,6 +645,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
 
       <div className="px-6 py-2 border-b border-bdr flex gap-1 overflow-x-auto">
         {tabBtn('money', 'What we make')}
+        {tabBtn('cards', 'Card money')}
         {tabBtn('leads', 'Leads')}
         {tabBtn('pipeline', 'Pipeline')}
         {tabBtn('sales', 'Sales')}
@@ -1247,6 +1249,8 @@ export default function ReportingDashboard({ profile, onNavigate }) {
               )} className="px-3 py-1.5 text-xs text-muted border border-bdr rounded hover:text-paper">Export modules CSV</button>
             </>
           )}
+
+          {tab === 'cards' && <CardMoneyTab />}
 
           {tab === 'volume' && (() => {
             // Volume running through the system: what the venues themselves take,
