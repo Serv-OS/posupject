@@ -3,6 +3,7 @@
 //   POST { token, name, signature } -> save the drawn signature, mark signed,
 //         and (if terms = invoice_later) execute the quote immediately.
 
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -117,7 +118,7 @@ serve(async (req) => {
         const recipient = await quoteContactEmail(supabase, quote);
         if (recipient) {
           const { data: seller } = await invoiceSeller(supabase, inv.currency);
-          const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+          const appUrl = customerUrl();
           const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`, {});
           await sendInvoiceEmail(supabase, recipient, subject, html);
           await supabase.from("invoices").update({ sent_at: new Date().toISOString(), email_to: recipient }).eq("id", inv.id);

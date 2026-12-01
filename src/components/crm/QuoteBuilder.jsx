@@ -1,3 +1,4 @@
+import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { handleClosedWon } from '../../lib/dealHelpers';
@@ -410,7 +411,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
     load();
   };
 
-  const publicUrl = quote ? `${window.location.origin}/q/${quote.public_token}` : '';
+  const publicUrl = quote ? `${customerBase()}/q/${quote.public_token}` : '';
   // There is no quote email: a quote is sent by copying this link. So a draft
   // with a doubled line must not be copied either, or the customer opens it
   // and sees the line twice and a doubled monthly price. Preview stays open,

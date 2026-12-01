@@ -25,7 +25,10 @@ import { aiMatch } from "../_shared/bankMatchAi.ts";
 import { listCashAccounts, listCardAccounts, syncBrexAccount, syncBrexBalances } from "../_shared/brex.ts";
 
 const APP_URL = () => (Deno.env.get("APP_URL") || "https://posupject.vercel.app").replace(/\/$/, "");
-const REDIRECT = () => `${APP_URL()}/bank/callback`;
+// The bank (Monzo / Enable Banking) only accepts the redirect it has on file,
+// which is the old posupject.vercel.app address. Keep it there until that
+// whitelist is changed, then set BANK_REDIRECT_BASE.
+const REDIRECT = () => `${(Deno.env.get("BANK_REDIRECT_BASE") || "https://posupject.vercel.app").replace(/\/$/, "")}/bank/callback`;
 const SYNC_URL = () => `${Deno.env.get("SUPABASE_URL")}/functions/v1/bank-sync`;
 
 serve(async (req) => {

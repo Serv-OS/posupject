@@ -12,6 +12,7 @@
 //
 // Service role, so nothing here may return a row the code's company does not own.
 
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cardsOn } from "../_shared/billingCards.ts";
 import { VISIBLE_STATUSES } from "../_shared/portal.ts";
@@ -23,7 +24,7 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { autoRefreshToken: false, persistSession: false } });
-const BASE = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+const BASE = customerUrl();
 
 /** The currency this company is billed in: its schedule, else its latest invoice, else GBP (as customer-portal). */
 async function currencyOf(companyId: string): Promise<string> {

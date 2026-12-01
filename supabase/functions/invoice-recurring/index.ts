@@ -10,6 +10,7 @@
 // Idempotent: next_run moves forward after generation, so repeat calls no-op.
 // Deployed --no-verify-jwt (cron has no JWT); uses the service role internally.
 
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -182,7 +183,7 @@ serve(async (req) => {
           const currency = (inv as any).currency || "GBP";
           const { data: lines } = await supabase.from("invoice_line_items").select("*").eq("invoice_id", inv.id).order("sort");
           const { data: seller } = await invoiceSeller(supabase, currency);
-          const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+          const appUrl = customerUrl();
           // A saved card that will pay this: the email says so (the charge
           // pass below takes it straight after the invoice is sent).
           const autopayCard = sched.autopay && cardsOn(inv.currency || "GBP") && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
@@ -341,7 +342,7 @@ async function declinedEmail(supabase: any, inv: any, card: any, reason: string,
       .select("business_name, business_email, quote_accent").eq("id", 1).maybeSingle();
     const name = seller?.business_name || "ServOS";
     const accent = seller?.quote_accent || "#15C26A";
-    const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+    const appUrl = customerUrl();
     // A fresh set up link, so they can replace the card themselves.
     const { data: setup } = await supabase.from("card_setup_requests").insert({
       company_id: card.company_id, location_id: card.location_id, contact_id: inv.contact_id,

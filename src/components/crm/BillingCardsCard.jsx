@@ -1,3 +1,4 @@
+import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { CreditCard } from 'lucide-react';
@@ -43,7 +44,7 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
         req = data;
         setRequests(p => [data, ...p]);
       }
-      const url = `${window.location.origin}/card/${req.public_token}`;
+      const url = `${customerBase()}/card/${req.public_token}`;
       await navigator.clipboard.writeText(url);
       setCopied(String(locId));
       setTimeout(() => setCopied(''), 2500);
@@ -55,10 +56,10 @@ export default function BillingCardsCard({ companyId, locations = [], profile })
   // that is on a contact linked to this company (or one of its sites).
   const copyPortal = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/account`);
+      await navigator.clipboard.writeText(`${customerBase()}/account`);
       setCopied('portal');
       setTimeout(() => setCopied(''), 2500);
-    } catch { alert(`${window.location.origin}/account`); }
+    } catch { alert(`${customerBase()}/account`); }
   };
 
   const remove = async (card) => {

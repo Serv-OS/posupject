@@ -1,3 +1,4 @@
+import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import {
@@ -151,7 +152,7 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
           contact_name: contacts.find(c => c.email === email)?.first_name || '',
           venue: (locations.find(l => l.id === venueId)?.name) || location?.name || '',
           to: email,
-          app_url: window.location.origin,
+          app_url: customerBase(),
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -333,7 +334,7 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
     setOpen(v => !v);
   };
 
-  const link = req ? `${window.location.origin}/onboarding/${req.token}` : '';
+  const link = req ? `${customerBase()}/onboarding/${req.token}` : '';
   const answers = req?.answers || {};
   const done = !!req?.submitted_at;
   const fmt = (d) => d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;

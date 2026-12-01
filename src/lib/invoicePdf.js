@@ -10,6 +10,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { amountPaid, balanceDue, creditableLeft, creditNoteLabel, creditNoteStatusKind, creditNoteStatusLabel, creditState, creditTotals, creditUse, settledAmount } from './creditNotes.js'
+import { customerBase } from './customerUrl'
 
 const hexToRgb = (hex) => {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '')
@@ -232,7 +233,7 @@ function drawFooter(ctx, seller = {}, label) {
 // The customer billing portal: the CRM's own site + /account. In a browser
 // that is this page's origin; in tests there is none, so no block is drawn.
 export function defaultPortalUrl() {
-  try { const o = globalThis.location?.origin; return o && /^https?:/.test(o) ? `${o}/account` : '' } catch { return '' }
+  try { const o = globalThis.location?.origin; return o && /^https?:/.test(o) ? `${customerBase(o)}/account` : '' } catch { return '' }
 }
 export function portalLine(url) {
   if (!url) return ''

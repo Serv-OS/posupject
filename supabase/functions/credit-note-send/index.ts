@@ -5,6 +5,7 @@
 // database functions), so sent_at and email_to are stamped with the service
 // role client this function already holds.
 
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -74,7 +75,7 @@ serve(async (req) => {
 
     const { data: seller } = await invoiceSeller(supabase, inv?.currency);
 
-    const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+    const appUrl = customerUrl();
     const link = `${appUrl}/c/${note.public_token}`;
     const applied = await appliedInvoices(supabase, note.id);
     const { subject, html } = creditNoteEmailHtml(note, inv, seller || {}, link, applied);

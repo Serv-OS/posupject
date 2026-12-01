@@ -1,6 +1,7 @@
 // Sends an invoice to the customer by email (from the connected support
 // mailbox) and marks it sent. Auth: caller JWT, editor/owner only.
 
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -43,7 +44,7 @@ serve(async (req) => {
 
     const { data: seller } = await invoiceSeller(supabase, inv.currency);
 
-    const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
+    const appUrl = customerUrl();
     const link = `${appUrl}/i/${inv.public_token}`;
     // Monthly invoices: say a card is already paying it, or that paying saves one.
     const cardState = await recurringCardState(supabase, inv);

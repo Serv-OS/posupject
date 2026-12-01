@@ -1,3 +1,4 @@
+import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { ArrowLeft, Send, Link2, Trash2, Plus, Check, Ban, Repeat, FileDown, FileMinus, Mail, Wallet, Layers } from 'lucide-react';
@@ -412,7 +413,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
 
   const copyLink = async () => {
     await save();
-    const url = `${window.location.origin}/i/${inv.public_token}`;
+    const url = `${customerBase()}/i/${inv.public_token}`;
     try { await navigator.clipboard.writeText(url); notify(canMarkPaid ? 'Pay link copied: the customer can pay by card from it' : 'Link copied'); } catch { prompt('Invoice link:', url); }
   };
 
