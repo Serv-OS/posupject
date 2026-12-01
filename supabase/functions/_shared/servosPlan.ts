@@ -47,7 +47,10 @@ export function planFromLines(lines: any[], currency = "GBP"): { plan: PlanKey |
   for (const l of Array.isArray(lines) ? lines : []) {
     const name = String(l?.name ?? l?.description ?? "");
     const qty = Math.max(0, Math.round(Number(l?.qty ?? l?.quantity ?? 1) || 0));
-    const lineFee = qty * (Number(l?.unit_price) || 0) * (1 - (Number(l?.discount_pct ?? 0) || 0) / 100);
+    // What the line really charges, discount included: a quote line's own
+    // line_total when it has one (Peter gives venues discounts), else qty x price.
+    const total = Number(l?.line_total);
+    const lineFee = l?.line_total != null && l?.line_total !== "" && Number.isFinite(total) ? total : qty * (Number(l?.unit_price) || 0);
     if (/hub\s*rise/i.test(name)) { hubrise = true; fee += lineFee; continue; }
     if (/(extra|additional)\s+(pos\s+)?(device|terminal|till|licen[cs]e)s?/i.test(name)) { extra += qty; fee += lineFee; continue; }
     if (isLicence(name)) {
@@ -102,7 +105,7 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
       .select("id, active, currency, lines, updated_at, created_at, location:locations(venue_code)").eq("active", true);
     if (error) return { ok: false, sent: 0, error: error.message };
     const { data: won, error: qErr } = await supabase.from("quotes")
-      .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, billing_type)")
+      .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, discount, line_total, billing_type)")
       .in("status", ["won", "paid"]);
     if (qErr) return { ok: false, sent: 0, error: qErr.message };
     const venues = venuesFromRecurring(data || [], won || []);

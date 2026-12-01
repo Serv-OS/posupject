@@ -51,3 +51,10 @@ describe('signed quotes and real prices', () => {
     expect(v).toHaveLength(1); expect(v[0].monthly_fee).toBe(149);
   });
 });
+
+describe('discounts', () => {
+  it('a discounted quote line sends what it really charges', () => {
+    expect(planFromLines([{ name: 'ServOS Software License - Grow', qty: 1, unit_price: 199, discount: 50, line_total: 149, billing_type: 'monthly' }], 'GBP'))
+      .toEqual({ plan: 'growth', extra_devices: 0, hubrise: false, monthly_fee: 149 });
+  });
+});
