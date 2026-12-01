@@ -312,7 +312,8 @@ export default function ReportingDashboard({ profile, onNavigate }) {
     const oneOff = oneOffValue;
     const recurring = recurringValue;
     const totalOf = totalValue;
-    const closedAt = (d) => new Date(d.closed_at || d.updated_at || d.created_at);
+    // Never updated_at: editing an old deal must not move it into this month.
+    const closedAt = (d) => new Date(d.closed_at || d.created_at);
 
     const cutoff = dealDays === 0 ? null : new Date(Date.now() - dealDays * 86400000);
     const inRange = (d) => !cutoff || closedAt(d) >= cutoff;
@@ -570,9 +571,9 @@ export default function ReportingDashboard({ profile, onNavigate }) {
         ccy,
         wonCount: w.length, openCount: o.length,
         wonSaas: sum(w, d => d.saas_arr), wonPayments: sum(w, d => d.payments_arr),
-        wonOneOff: sum(w, d => d.hardware_value) + sum(w, d => d.services_value),
+        wonOneOff: sum(w, d => oneOffValue(d)), // same figure as Sales (1 Dec 2026)
         openSaas: sum(o, d => d.saas_arr), openPayments: sum(o, d => d.payments_arr),
-        openOneOff: sum(o, d => d.hardware_value) + sum(o, d => d.services_value),
+        openOneOff: sum(o, d => oneOffValue(d)),
         wonRecurring: sum(w, d => d.saas_arr) + sum(w, d => d.payments_arr),
         openRecurring: sum(o, d => d.saas_arr) + sum(o, d => d.payments_arr),
         weightedRecurring: o.reduce((t, d) => t + (Number(d.saas_arr || 0) + Number(d.payments_arr || 0)) * (weights[d.stage] ?? 0), 0),
@@ -652,7 +653,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
         {tabBtn('tasks', 'Tasks')}
         {tabBtn('modules', 'Modules')}
         {tabBtn('customers', 'Customers')}
-        {tabBtn('volume', 'Volume')}
+        {tabBtn('volume', 'Venue takings')}
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
@@ -729,7 +730,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
 
               <div className="glass-card rounded-2xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-bdr flex items-center gap-2">
-                  <div className={label}>Stale leads — need a touch</div>
+                  <div className={label}>Stale leads: need a touch</div>
                   <span className="ml-auto text-[10px] text-dim">{leadMetrics.staleLeads.length} open leads untouched {LEAD_STALE_DAYS}+ days</span>
                 </div>
                 <div className="p-2">
@@ -741,7 +742,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                       <span className="text-red-600 font-mono w-12 text-right">{l.staleDays}d</span>
                     </div>
                   ))}
-                  {leadMetrics.staleLeads.length === 0 && <div className="text-xs text-dim italic py-3 text-center">Nothing stale — pipeline is being worked. 🎉</div>}
+                  {leadMetrics.staleLeads.length === 0 && <div className="text-xs text-dim italic py-3 text-center">Nothing stale: every lead is being worked. 🎉</div>}
                 </div>
               </div>
 
@@ -989,7 +990,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                 {/* THE question: how do deals arrive, and how well does each close */}
                 <div className="glass-card rounded-2xl p-4">
                   <div className={label + ' mb-1'}>How deals arrive</div>
-                  <div className="text-[10px] text-dim mb-3">Detected from the data — a deal a lead points at came through the funnel; the rest were passed in to close.</div>
+                  <div className="text-[10px] text-dim mb-3">Detected from the data: a deal a lead points at came through the funnel; the rest were passed in to close.</div>
                   {Object.entries(salesMetrics.byChannel).map(([k, v]) => {
                     const closed = v.won + v.lost;
                     const rate = closed ? Math.round((v.won / closed) * 100) : null;
@@ -1050,7 +1051,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
 
               {/* Open pipeline, valued — what's coming, next to what closed */}
               <div className="glass-card rounded-2xl p-4">
-                <div className={label + ' mb-3'}>Open pipeline — {salesMetrics.pipeline} deals · {byCcy(salesMetrics.pipelineValue)}</div>
+                <div className={label + ' mb-3'}>Open deals: {salesMetrics.pipeline} · {byCcy(salesMetrics.pipelineValue)}</div>
                 {Object.entries(salesMetrics.byStage).map(([k, v]) => (
                   <div key={k} className="flex justify-between py-1 text-xs">
                     <span className="text-paper">{k.replace(/_/g, ' ')}</span>
@@ -1081,7 +1082,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
 
               <div className="glass-card rounded-2xl overflow-hidden">
                 <div className="px-4 py-3 border-b border-bdr flex items-center gap-2">
-                  <div className={label}>Per rep — Quota &amp; Commission (this month)</div>
+                  <div className={label}>Per rep: quota and commission (this month)</div>
                   <div className="ml-auto text-[10px] text-dim">Target {formatCurrency(MONTHLY_ARR_QUOTA)} ARR / mo · 10% commission</div>
                 </div>
                 <div className="p-2">
@@ -1282,20 +1283,31 @@ export default function ReportingDashboard({ profile, onNavigate }) {
             const won = trading.filter(d => d.stage === 'closed_won' && d.est_monthly_revenue)
               .sort((a, b) => Number(b.est_monthly_revenue) - Number(a.est_monthly_revenue));
 
+            // Say how many deals each figure is really made of: a deal with no
+            // takings figure is counted as a deal but adds nothing, which read as
+            // "1 deal won, $0" (Peter, 1 Dec 2026).
+            const hasFig = (d) => Number(d.est_monthly_revenue) > 0;
+            const wonAll = trading.filter(d => d.stage === 'closed_won');
+            const openAll = trading.filter(d => d.stage !== 'closed_won' && d.stage !== 'closed_lost');
+            const ofDeals = (list, word) => {
+              const n = list.filter(hasFig).length;
+              return n === list.length ? `from ${n} ${word} deal${n === 1 ? '' : 's'}` : `from ${n} of ${list.length} ${word} deals (${list.length - n} have no figures yet)`;
+            };
             return (
               <div className="space-y-4">
+                <div className="text-sm text-muted">What our venues take through their tills each month. This is <b className="text-paper">their</b> money, not ours: it shows how much card volume ServOS will carry.</div>
                 <div className="grid grid-cols-4 gap-4">
-                  <Stat label="Won — monthly volume" money={pair('wonRevenue')}
-                    sub={<>{t.wonCount} deal{t.wonCount === 1 ? '' : 's'} won<MoneyLines parts={pair('wonRevenue', 12).map(x => `${x} a year`)} /></>} tone="emerald" />
-                  <Stat label="Pipeline — best case" money={pair('openRevenue')} sub={`${t.openCount} open deals`} />
-                  <Stat label="Pipeline — likely" money={pair('weightedRevenue')} sub="weighted by stage" tone="amber" />
-                  <Stat label="Transactions won / month" value={(t.wonTransactions || 0).toLocaleString('en-GB')}
-                    sub={`${(t.openTransactions || 0).toLocaleString('en-GB')} more in pipeline`} />
+                  <Stat label="Won venues: takings a month" money={pair('wonRevenue')}
+                    sub={<>{ofDeals(wonAll, 'won')}<MoneyLines parts={pair('wonRevenue', 12).map(x => `${x} a year`)} /></>} tone="emerald" />
+                  <Stat label="Open deals: takings if all win" money={pair('openRevenue')} sub={ofDeals(openAll, 'open')} />
+                  <Stat label="Open deals: likely takings" money={pair('weightedRevenue')} sub="each deal counted by its chance of winning" tone="amber" />
+                  <Stat label="Won venues: sales a month" value={(t.wonTransactions || 0).toLocaleString('en-GB')}
+                    sub={`plus ${(t.openTransactions || 0).toLocaleString('en-GB')} a month from open deals`} />
                 </div>
 
                 <div className="glass-card rounded-2xl overflow-hidden">
                   <div className="px-5 py-3.5 border-b border-bdr flex items-center gap-2">
-                    <h3 className="text-[13px] font-bold text-paper">Open pipeline by stage</h3>
+                    <h3 className="text-[13px] font-bold text-paper">Open deals by stage (venue takings a month)</h3>
                   </div>
                   <div className="divide-y divide-bdr">
                     {byStage.length === 0 && <div className="p-6 text-center text-dim text-sm italic">No open deals with figures.</div>}
@@ -1313,7 +1325,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                     ))}
                   </div>
                   <div className="px-5 py-2 border-t border-bdr flex justify-end gap-4 text-[10px] font-mono uppercase tracking-wider text-dim">
-                    <span className="w-28 text-right">best case</span><span className="w-28 text-right">likely</span>
+                    <span className="w-28 text-right">if all win</span><span className="w-28 text-right">likely</span>
                   </div>
                 </div>
 
@@ -1322,7 +1334,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                     <div className="px-5 py-3.5 border-b border-bdr flex items-center gap-2">
                       <h3 className="text-[13px] font-bold text-paper">No figures yet</h3>
                       <span className="text-xs text-dim font-mono">({missing.length})</span>
-                      <span className="ml-auto text-[11px] text-dim">every one of these is missing from the totals above</span>
+                      <span className="ml-auto text-[11px] text-dim">add their expected takings on the deal so they count in the totals above</span>
                     </div>
                     <div className="divide-y divide-bdr max-h-64 overflow-y-auto">
                       {missing.map(d => (
@@ -1339,7 +1351,7 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                 {won.length > 0 && (
                   <div className="glass-card rounded-2xl overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-bdr flex items-center gap-2">
-                      <h3 className="text-[13px] font-bold text-paper">Volume won</h3>
+                      <h3 className="text-[13px] font-bold text-paper">Won venues: takings a month</h3>
                       <span className="text-xs text-dim font-mono">({won.length})</span>
                     </div>
                     <div className="divide-y divide-bdr max-h-80 overflow-y-auto">
