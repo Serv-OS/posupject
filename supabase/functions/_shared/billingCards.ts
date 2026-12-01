@@ -15,6 +15,16 @@ import { listStoredCards, type AdyenConfig } from "./adyen.ts";
 
 export const MAX_ATTEMPTS = 3;
 
+/**
+ * Saving and charging cards is OFF until ADYEN_CARDS_ON=true. A card saved on
+ * Adyen can only ever be charged from the same Adyen account, so this stays
+ * off until the CRM runs on the ServOS Adyen account (Peter, 1 Dec 2026:
+ * "a new adyen account for ServOS that the CRM needs connecting to"). Cards
+ * saved on the old account would be stuck there.
+ */
+export const cardsOn = () =>
+  (typeof Deno !== "undefined" ? (Deno.env.get("ADYEN_CARDS_ON") || "") : "").toLowerCase() === "true";
+
 /** Adyen's id for whoever owns the card: the location, else the company. */
 export const shopperReferenceFor = (companyId: string, locationId?: string | null) =>
   locationId ? `servos-loc-${locationId}` : `servos-co-${companyId}`;
@@ -81,7 +91,7 @@ export const tokenHint = (item: any): string | null =>
  */
 export async function saveCardFromAdyen(
   supabase: any, cfg: AdyenConfig,
-  opts: { companyId: string; locationId?: string | null; source: "quote" | "link"; consent: string; hint?: string | null },
+  opts: { companyId: string; locationId?: string | null; source: "quote" | "link" | "invoice"; consent: string; hint?: string | null },
 ) {
   const shopperReference = shopperReferenceFor(opts.companyId, opts.locationId);
   const stored = await listStoredCards(cfg, shopperReference);
@@ -126,6 +136,25 @@ export async function cardForInvoice(supabase: any, inv: { company_id: string | 
   if (!inv.company_id) return null;
   const { data } = await supabase.from("billing_cards").select("*").eq("company_id", inv.company_id).eq("active", true);
   return cardForScope(data || [], inv.company_id, inv.location_id);
+}
+
+/**
+ * Paying a monthly (recurring) invoice with no card on file saves the card
+ * (Peter, 1 Dec 2026: "force them to so we can simply charge them each month").
+ * Returns what the invoice page and checkout need: the card already in use,
+ * or that this payment will save one. Never throws: with no billing_cards
+ * table yet (migration 122 not run) it answers "nothing to do".
+ */
+export async function recurringCardState(supabase: any, inv: { recurring_id?: string | null; company_id: string | null; location_id: string | null }) {
+  if (!cardsOn() || !inv.recurring_id || !inv.company_id) return { card: null, savesCard: false };
+  try {
+    const { data, error } = await supabase.from("billing_cards").select("*").eq("company_id", inv.company_id).eq("active", true);
+    if (error) return { card: null, savesCard: false };
+    const card = cardForScope(data || [], inv.company_id, inv.location_id);
+    return { card, savesCard: !card };
+  } catch {
+    return { card: null, savesCard: false };
+  }
 }
 
 /** Does this quote carry software that bills monthly or yearly? Only then is the card worth saving. */

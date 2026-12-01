@@ -8,6 +8,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { ensureInvoiceForQuote, quoteContactEmail } from "../_shared/quoteInvoice.ts";
 import { invoiceEmailHtml, sendInvoiceEmail } from "../_shared/invoiceEmail.ts";
+import { cardsOn } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +45,7 @@ serve(async (req) => {
       const s = settings || {};
       return json({
         quote: {
+          cards_on: cardsOn(),
           number: quote.quote_number, status: quote.status, valid_until: quote.valid_until, go_live_date: quote.go_live_date,
           saas_start_days: quote.saas_start_days ?? 0,
           payment_terms: quote.payment_terms, deposit_percent: quote.deposit_percent, currency: quote.currency || "GBP",

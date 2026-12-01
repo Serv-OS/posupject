@@ -23,8 +23,9 @@ create table if not exists public.billing_cards (
   expiry_month             integer,
   expiry_year              integer,
   holder_name              text,
-  -- quote = saved while paying a quote deposit; link = the set up link
-  source                   text not null check (source in ('quote', 'link')),
+  -- quote = saved while paying a quote deposit; link = the set up link;
+  -- invoice = saved while paying a monthly (recurring) invoice
+  source                   text not null check (source in ('quote', 'link', 'invoice')),
   consent_text             text not null,
   consent_at               timestamptz not null default now(),
   active                   boolean not null default true,
@@ -38,6 +39,10 @@ create unique index if not exists billing_cards_token_once
 create unique index if not exists billing_cards_one_active
   on public.billing_cards (company_id, coalesce(location_id, '00000000-0000-0000-0000-000000000000'::uuid))
   where active;
+
+alter table public.billing_cards drop constraint if exists billing_cards_source_check;
+alter table public.billing_cards add constraint billing_cards_source_check
+  check (source in ('quote', 'link', 'invoice'));
 
 comment on table public.billing_cards is
   'Cards saved on Adyen for ServOS software invoices. Token only; Adyen holds the card. Written only by edge functions.';

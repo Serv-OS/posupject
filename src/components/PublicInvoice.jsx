@@ -255,10 +255,26 @@ export default function PublicInvoice({ token }) {
                   Checking your payment with the bank. If it went through, this page will show it shortly.
                 </div>
               )}
+              {/* Monthly invoices (Peter, 1 Dec 2026): paying with no card on file
+                  saves the card, so the next invoices charge themselves. Said
+                  plainly before they press Pay; the same words are kept with
+                  the card. */}
+              {inv.saves_card && (
+                <div className="rounded-xl p-3 mb-3 text-sm bg-slate-50 text-slate-700 border border-slate-200">
+                  <div className="font-semibold text-slate-900 mb-1">This is a monthly invoice</div>
+                  <div>Your card will be saved and charged automatically for each monthly invoice, on its date. You will get a receipt every time, and can change or remove the card by contacting us.</div>
+                  {inv.card_consent && <div className="text-[11px] text-slate-500 mt-2">{inv.card_consent}</div>}
+                </div>
+              )}
+              {inv.card_on_file && (
+                <div className="rounded-xl p-3 mb-3 text-sm bg-slate-50 text-slate-600 text-center">
+                  Future monthly invoices are charged automatically to your {inv.card_on_file}.
+                </div>
+              )}
               <button onClick={pay} disabled={paying}
                 className="w-full py-3.5 rounded-xl text-white font-bold text-base transition hover:opacity-90 disabled:opacity-50"
                 style={{ background: accent }}>
-                {paying ? 'Redirecting…' : `Pay ${money(balance, currency)} by card`}
+                {paying ? 'Redirecting…' : inv.saves_card ? `Pay ${money(balance, currency)} and save card` : `Pay ${money(balance, currency)} by card`}
               </button>
               {error && <div className="text-sm text-red-600 text-center mt-2">{error}</div>}
               <div className="text-[11px] text-slate-400 text-center mt-2">Secure card payment</div>

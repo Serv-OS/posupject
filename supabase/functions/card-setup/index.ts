@@ -14,7 +14,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adyenConfig, createCardSetupSession } from "../_shared/adyen.ts";
-import { cardSetupReference, shopperReferenceFor, consentText, cardLabel, quoteHasSoftware } from "../_shared/billingCards.ts";
+import { cardSetupReference, shopperReferenceFor, consentText, cardLabel, quoteHasSoftware, cardsOn } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -30,6 +30,7 @@ serve(async (req) => {
 
   try {
     const { token, action, origin, agree, quoteToken } = await req.json().catch(() => ({}));
+    if (!cardsOn()) return json({ error: "Saving a card is not open yet. Please contact us." }, 503);
 
     if (action === "from_quote") {
       if (!quoteToken || typeof quoteToken !== "string") return json({ error: "Missing quote" }, 400);

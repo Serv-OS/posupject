@@ -17,7 +17,7 @@ import { invoiceEmailHtml, sendInvoiceEmail, moneyFor, taxLabelFor, dateLocaleFo
 import { buildInvoicePdfBytes } from "../_shared/invoicePdf.ts";
 import { adyenConfig, chargeStoredCard } from "../_shared/adyen.ts";
 import { invoiceReference } from "../_shared/adyenWebhook.ts";
-import { cardForInvoice, cardLabel, nextAttemptDate } from "../_shared/billingCards.ts";
+import { cardForInvoice, cardLabel, nextAttemptDate, cardsOn } from "../_shared/billingCards.ts";
 
 // "Today" in a named timezone. The cron fires at 06:00 UTC, which is still
 // YESTERDAY evening on the US west coast — a USD schedule dated by UTC would
@@ -185,7 +185,7 @@ serve(async (req) => {
           const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
           // A saved card that will pay this: the email says so (the charge
           // pass below takes it straight after the invoice is sent).
-          const autopayCard = sched.autopay && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
+          const autopayCard = sched.autopay && cardsOn() && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
           const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`,
             { autopayCard: autopayCard ? cardLabel(autopayCard) : undefined });
 
@@ -248,7 +248,7 @@ const CHARGES_PER_RUN = 10;
 async function chargePass(supabase: any, todayLondon: string, todayPacific: string) {
   const out: any[] = [];
   const cfg = adyenConfig();
-  if (!cfg) return out;
+  if (!cfg || !cardsOn()) return out;
   const latest = todayLondon > todayPacific ? todayLondon : todayPacific;
   // A run that died between claiming and hearing back from Adyen leaves
   // "charging". After an hour it is picked up again with the SAME attempt

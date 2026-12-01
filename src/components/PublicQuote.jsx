@@ -160,7 +160,7 @@ export default function PublicQuote({ token }) {
   const tax = taxLabelFor(cur);
   const hasRates = !!(q.card_processing && (q.card_processing.rows || []).length);
   // Software billed monthly or yearly: the card can pay those invoices too.
-  const software = rec.hasMonthly || rec.hasAnnual;
+  const software = (rec.hasMonthly || rec.hasAnnual) && q.cards_on === true;
   const cardLine = `Save this card and charge it for my ${seller.name || 'ServOS'} software invoices on their billing date. I can replace or remove it at any time.`;
   const consentBox = software && (
     <label className="flex items-start gap-2 text-left text-xs text-slate-600 mt-3 cursor-pointer">

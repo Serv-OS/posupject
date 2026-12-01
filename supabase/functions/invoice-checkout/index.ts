@@ -7,6 +7,7 @@ import Stripe from "https://esm.sh/stripe@14?target=denonext";
 import { balanceDue } from "../_shared/invoiceEmail.ts";
 import { adyenConfig, createPaymentLink, expirePaymentLink } from "../_shared/adyen.ts";
 import { invoiceReference } from "../_shared/adyenWebhook.ts";
+import { recurringCardState, shopperReferenceFor } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -44,6 +45,9 @@ serve(async (req) => {
 
     // Adyen when it is configured: our own account, our own money.
     if (adyen) {
+      // A monthly invoice with no card on file: this payment saves the card,
+      // and the page told the customer so before they pressed Pay.
+      const { savesCard } = await recurringCardState(supabase, inv);
       if (inv.adyen_link_id) {
         try { await expirePaymentLink(adyen, inv.adyen_link_id); }
         catch (e) { console.error(`invoice-checkout: old link not expired: ${(e as Error).message}`); }
@@ -58,6 +62,7 @@ serve(async (req) => {
         returnUrl: `${base}/i/${token}?from=adyen`,
         expiresInDays: 30,
         metadata: { invoice_number: String(inv.invoice_number) },
+        storeCardFor: savesCard ? shopperReferenceFor(inv.company_id, inv.location_id) : undefined,
       });
       await supabase.from("invoices").update({ adyen_link_id: link?.id || null }).eq("id", inv.id);
       if (!link?.url) return json({ error: "Adyen did not return a payment link." }, 502);

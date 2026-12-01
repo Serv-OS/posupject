@@ -7,6 +7,7 @@ import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { amountAllocated, balanceDue, sameCustomer } from "../_shared/invoiceEmail.ts";
+import { recurringCardState, cardLabel, consentText } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -67,6 +68,8 @@ serve(async (req) => {
       creditApplied(supabase, inv),
     ]);
 
+    const cardState = await recurringCardState(supabase, inv);
+
     if (inv.status === "sent") await supabase.from("invoices").update({ status: "viewed" }).eq("id", inv.id);
 
     const s = settings || {};
@@ -90,6 +93,12 @@ serve(async (req) => {
         // page shows it as its own rows above the balance due.
         amount_allocated: amountAllocated(inv),
         balance_due,
+        // Monthly invoices: the card that pays them from now on, or that
+        // paying this one saves the card (with the words the customer agrees to).
+        recurring: !!inv.recurring_id,
+        card_on_file: cardState.card ? cardLabel(cardState.card) : null,
+        saves_card: cardState.savesCard,
+        card_consent: cardState.savesCard ? consentText(s.business_name || "ServOS") : null,
       },
       seller: {
         name: s.business_name || "ServOS", address: s.business_address || "",

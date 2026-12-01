@@ -152,6 +152,7 @@ serve(async (req) => {
       await finish(supabase, psp, code, r as unknown as Record<string, unknown>);
       if (r.recorded) await stampQuote(supabase, inv, r);
       if (r.recorded) await saveQuoteCard(supabase, inv, item);
+      if (r.recorded) await saveRecurringInvoiceCard(supabase, inv, item);
     } catch (e) {
       // Leave the claim unfinished so the retry picks it up, and never ack.
       console.error(`adyen-webhook: recording ${psp} failed: ${(e as Error).message}`);
@@ -247,6 +248,27 @@ async function saveSetupCard(supabase: any, item: any, requestId: string): Promi
     status: "done", completed_at: new Date().toISOString(), card_id: card?.id || reqRow.card_id || null,
   }).eq("id", requestId);
   return { card_saved: card?.id || "already recorded" };
+}
+
+/**
+ * A monthly (recurring) invoice paid with no card on file saves that card, so
+ * the next invoices charge themselves (invoice-checkout asked Adyen to store
+ * it, and the invoice page said so). Best effort, like the quote card.
+ */
+async function saveRecurringInvoiceCard(supabase: any, inv: any, item: any) {
+  if (!inv?.recurring_id || !inv.company_id) return;
+  try {
+    const cfg = adyenConfig();
+    if (!cfg) return;
+    const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
+    const card = await saveCardFromAdyen(supabase, cfg, {
+      companyId: inv.company_id, locationId: inv.location_id, source: "invoice",
+      consent: consentText(seller?.business_name || "ServOS"), hint: tokenHint(item),
+    });
+    if (card) console.log(`adyen-webhook: card ${card.id} saved for monthly billing from INV-${inv.invoice_number}`);
+  } catch (e) {
+    console.error(`adyen-webhook: card from INV-${inv.invoice_number} not saved: ${(e as Error).message}`);
+  }
 }
 
 /**
