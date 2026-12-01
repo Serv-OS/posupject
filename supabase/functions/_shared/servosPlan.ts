@@ -17,8 +17,10 @@ export type PlanKey = "starter" | "growth" | "scale";
 
 // The CRM's licence prices (products "ServOS Software License - Start/Grow/Scale").
 const PRICE_PLAN: Record<string, Record<number, PlanKey>> = {
-  GBP: { 99: "starter", 149: "growth", 299: "scale" },
-  USD: { 149: "starter", 199: "growth", 299: "growth", 399: "scale" },
+  // Final prices (Peter, 1 Dec 2026): UK £99 / £199 / £299, US $149 / $299 / $399.
+  // £149 stays as Grow: the price Grow venues were signed at before.
+  GBP: { 99: "starter", 149: "growth", 199: "growth", 299: "scale" },
+  USD: { 149: "starter", 299: "growth", 399: "scale" },
 };
 
 const isLicence = (name: string) => /software\s+licen[cs]e|servos\s+(start|grow|scale|full)\b/i.test(name);
