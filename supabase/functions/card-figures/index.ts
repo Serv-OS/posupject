@@ -14,10 +14,15 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
-  const { data: { user } } = await supabase.auth.getUser(token);
-  if (!user) return json({ error: "Please sign in again." }, 401);
-  const { data: prof } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (!prof || prof.role === "viewer") return json({ error: "Not allowed." }, 403);
+  // verify_jwt is on, so the gateway has checked the signature already.
+  let claimRole = "";
+  try { claimRole = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role || ""; } catch { /* not a JWT */ }
+  if (claimRole !== "service_role") {
+    const { data: { user } } = await supabase.auth.getUser(token);
+    if (!user) return json({ error: "Please sign in again." }, 401);
+    const { data: prof } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+    if (!prof || prof.role === "viewer") return json({ error: "Not allowed." }, 403);
+  }
 
   const body = await req.json().catch(() => ({}));
   const month = String(body?.month || "");
