@@ -178,7 +178,7 @@ const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) =>
 
 // opts.autopayCard ("Visa ending 4242"): this invoice is about to be charged
 // to the saved card, so say so instead of asking them to pay.
-export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { paid?: boolean; autopayCard?: string } = {}): { subject: string; html: string } {
+export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { paid?: boolean; autopayCard?: string; savesCard?: boolean } = {}): { subject: string; html: string } {
   const accent = seller.quote_accent || "#15C26A";
   const name = seller.business_name || "ServOS";
   const fmt = moneyFor(inv.currency);
@@ -216,6 +216,7 @@ export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { pa
     <div style="font-size:30px;font-weight:700;margin-bottom:8px">${fmt(opts.paid ? cash : inv.total)}</div>
     ${creditLine}${statusLine}
     ${!opts.paid && opts.autopayCard ? `<div style="font-size:14px;color:#065f46;background:#ecfdf5;border-radius:8px;padding:10px 12px;margin-bottom:16px">This will be charged automatically to your ${opts.autopayCard}. Nothing for you to do.</div>` : ""}
+    ${!opts.paid && !opts.autopayCard && opts.savesCard ? `<div style="font-size:14px;color:#1e293b;background:#fffbeb;border:2px solid #f59e0b;border-radius:10px;padding:12px 14px;margin-bottom:16px;text-align:left"><div style="font-weight:700;margin-bottom:4px">This is a monthly invoice</div>When you pay it, your card is saved and your future monthly invoices are charged to it automatically on their date. You get a receipt every time.</div>` : ""}
     <div><a href="${link}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">${opts.paid || (creditParts.length && left <= 0) ? "View invoice" : "View &amp; pay invoice"}</a></div>
     <div style="font-size:12px;color:#999;margin-top:16px">Or copy this link: <a href="${link}" style="color:${accent}">${link}</a></div>
   </div>

@@ -260,9 +260,9 @@ export default function PublicInvoice({ token }) {
                   plainly before they press Pay; the same words are kept with
                   the card. */}
               {inv.saves_card && (
-                <div className="rounded-xl p-3 mb-3 text-sm bg-slate-50 text-slate-700 border border-slate-200">
-                  <div className="font-semibold text-slate-900 mb-1">This is a monthly invoice</div>
-                  <div>Your card will be saved and charged automatically for each monthly invoice, on its date. You will get a receipt every time, and can change or remove the card by contacting us.</div>
+                <div className="rounded-xl p-4 mb-3 text-left border-2" style={{ borderColor: '#f59e0b', background: '#fffbeb' }}>
+                  <div className="font-bold text-slate-900 text-base">This is a monthly invoice: your card will be saved</div>
+                  <div className="text-sm text-slate-700 mt-1">When you pay, we save your card and charge it automatically for each monthly invoice on its date. You get a receipt every time. Contact us to change or remove the card.</div>
                   {inv.card_consent && <div className="text-[11px] text-slate-500 mt-2">{inv.card_consent}</div>}
                 </div>
               )}

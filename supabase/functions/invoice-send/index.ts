@@ -5,6 +5,7 @@ import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { invoiceEmailHtml, sendInvoiceEmail } from "../_shared/invoiceEmail.ts";
+import { recurringCardState, cardLabel } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -44,7 +45,10 @@ serve(async (req) => {
 
     const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
     const link = `${appUrl}/i/${inv.public_token}`;
-    const { subject, html } = invoiceEmailHtml(inv, seller || {}, link);
+    // Monthly invoices: say a card is already paying it, or that paying saves one.
+    const cardState = await recurringCardState(supabase, inv);
+    const { subject, html } = invoiceEmailHtml(inv, seller || {}, link,
+      { autopayCard: cardState.card ? cardLabel(cardState.card) : undefined, savesCard: cardState.savesCard });
     await sendInvoiceEmail(supabase, recipient, subject, html);
 
     await supabase.from("invoices").update({
