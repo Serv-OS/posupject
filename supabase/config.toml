@@ -82,3 +82,6 @@ verify_jwt = false
 
 [functions.customer-portal]
 verify_jwt = false
+
+[functions.servos-billing]
+verify_jwt = false
