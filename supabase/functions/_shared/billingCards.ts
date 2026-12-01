@@ -22,8 +22,16 @@ export const MAX_ATTEMPTS = 3;
  * "a new adyen account for ServOS that the CRM needs connecting to"). Cards
  * saved on the old account would be stuck there.
  */
-export const cardsOn = () =>
-  (typeof Deno !== "undefined" ? (Deno.env.get("ADYEN_CARDS_ON") || "") : "").toLowerCase() === "true";
+const env = (k: string) => (typeof Deno !== "undefined" ? (Deno.env.get(k) || "") : "");
+/** Pass the currency where it is known: only ADYEN_CARDS_CURRENCIES (default
+ *  GBP) save cards, because the US Adyen account is not connected yet and a
+ *  card saved on the UK account could never be charged from the US one. */
+export const cardsOn = (currency?: string | null) => {
+  if (env("ADYEN_CARDS_ON").toLowerCase() !== "true") return false;
+  if (!currency) return true;
+  const allowed = (env("ADYEN_CARDS_CURRENCIES") || "GBP").toUpperCase().split(/[\s,]+/).filter(Boolean);
+  return allowed.includes(String(currency).toUpperCase());
+};
 
 /** Adyen's id for whoever owns the card: the location, else the company. */
 export const shopperReferenceFor = (companyId: string, locationId?: string | null) =>
@@ -146,7 +154,7 @@ export async function cardForInvoice(supabase: any, inv: { company_id: string | 
  * table yet (migration 122 not run) it answers "nothing to do".
  */
 export async function recurringCardState(supabase: any, inv: { recurring_id?: string | null; company_id: string | null; location_id: string | null }) {
-  if (!cardsOn() || !inv.recurring_id || !inv.company_id) return { card: null, savesCard: false };
+  if (!cardsOn((inv as any).currency || "GBP") || !inv.recurring_id || !inv.company_id) return { card: null, savesCard: false };
   try {
     const { data, error } = await supabase.from("billing_cards").select("*").eq("company_id", inv.company_id).eq("active", true);
     if (error) return { card: null, savesCard: false };

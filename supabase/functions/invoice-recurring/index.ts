@@ -185,10 +185,10 @@ serve(async (req) => {
           const appUrl = Deno.env.get("APP_URL") || "https://posupject.vercel.app";
           // A saved card that will pay this: the email says so (the charge
           // pass below takes it straight after the invoice is sent).
-          const autopayCard = sched.autopay && cardsOn() && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
+          const autopayCard = sched.autopay && cardsOn(inv.currency || "GBP") && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
           const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`,
             { autopayCard: autopayCard ? cardLabel(autopayCard) : undefined,
-              savesCard: !autopayCard && !!sched.autopay && cardsOn() && !!adyenConfig() && !!inv.company_id });
+              savesCard: !autopayCard && !!sched.autopay && cardsOn(inv.currency || "GBP") && !!adyenConfig() && !!inv.company_id });
 
           // Bill-to parties for the PDF (contact is the customer; company/location shown when linked).
           const [{ data: contact }, { data: company }, { data: location }] = await Promise.all([

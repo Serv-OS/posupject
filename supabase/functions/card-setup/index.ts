@@ -37,6 +37,7 @@ serve(async (req) => {
       const { data: q } = await supabase.from("quotes")
         .select("id, status, company_id, location_id, contact_id, currency").eq("public_token", quoteToken).maybeSingle();
       if (!q || !["signed", "paid", "won"].includes(q.status)) return json({ error: "Please sign the quote first." }, 400);
+      if (!cardsOn(q.currency || "GBP")) return json({ error: "Saving a card is not open yet for this currency. Please contact us." }, 503);
       if (!q.company_id || !(await quoteHasSoftware(supabase, q.id))) return json({ error: "There is no monthly billing on this quote." }, 400);
       let find = supabase.from("card_setup_requests").select("public_token, status")
         .eq("company_id", q.company_id).neq("status", "cancelled").order("created_at", { ascending: false }).limit(1);
@@ -54,6 +55,7 @@ serve(async (req) => {
     if (!token || typeof token !== "string") return json({ error: "Missing token" }, 400);
     const { data: reqRow } = await supabase.from("card_setup_requests").select("*").eq("public_token", token).maybeSingle();
     if (!reqRow || reqRow.status === "cancelled") return json({ error: "This link is no longer valid." }, 404);
+    if (!cardsOn(reqRow.currency || "GBP")) return json({ error: "Saving a card is not open yet for this currency. Please contact us." }, 503);
 
     const [{ data: seller }, { data: company }, { data: location }] = await Promise.all([
       supabase.from("support_settings").select("business_name, quote_accent, logo_url").eq("id", 1).maybeSingle(),

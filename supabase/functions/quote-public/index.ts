@@ -45,7 +45,7 @@ serve(async (req) => {
       const s = settings || {};
       return json({
         quote: {
-          cards_on: cardsOn(),
+          cards_on: cardsOn(quote.currency || "GBP"),
           number: quote.quote_number, status: quote.status, valid_until: quote.valid_until, go_live_date: quote.go_live_date,
           saas_start_days: quote.saas_start_days ?? 0,
           payment_terms: quote.payment_terms, deposit_percent: quote.deposit_percent, currency: quote.currency || "GBP",

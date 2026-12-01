@@ -88,7 +88,7 @@ serve(async (req) => {
         metadata: { quote_id: String(quote.id), quote_number: String(quote.quote_number) },
         // Saved under the same owner the software invoices will carry, so
         // the webhook and the monthly charge find it (billingCards.ts).
-        storeCardFor: saveCard && cardsOn() && invoice.company_id && await quoteHasSoftware(supabase, quote.id)
+        storeCardFor: saveCard && cardsOn(invoice.currency || "GBP") && invoice.company_id && await quoteHasSoftware(supabase, quote.id)
           ? shopperReferenceFor(invoice.company_id, invoice.location_id)
           : undefined,
       });
