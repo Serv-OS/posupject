@@ -23,7 +23,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyItem, decide, isTrue, sameString } from "../_shared/adyenWebhook.ts";
 import { recordInvoicePayment, logPayment } from "../_shared/invoicePayment.ts";
 import { adyenConfig } from "../_shared/adyen.ts";
-import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware } from "../_shared/billingCards.ts";
+import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware, cardLabel } from "../_shared/billingCards.ts";
 
 const accepted = () => new Response("[accepted]", { status: 200, headers: { "Content-Type": "text/plain" } });
 const retry = (why: string, status = 503) => new Response(why, { status });
@@ -247,7 +247,29 @@ async function saveSetupCard(supabase: any, item: any, requestId: string): Promi
   await supabase.from("card_setup_requests").update({
     status: "done", completed_at: new Date().toISOString(), card_id: card?.id || reqRow.card_id || null,
   }).eq("id", requestId);
+  if (card) await cardOnTimeline(supabase, reqRow, card);
   return { card_saved: card?.id || "already recorded" };
+}
+
+/** "Card saved: Visa ending 4242 for Leeds (replaces Mastercard ending 1111)" on the company timeline. */
+async function cardOnTimeline(supabase: any, reqRow: any, card: any) {
+  try {
+    let site = "";
+    if (reqRow.location_id) {
+      const { data: loc } = await supabase.from("locations").select("name").eq("id", reqRow.location_id).maybeSingle();
+      site = loc?.name ? ` for ${loc.name}` : "";
+    }
+    const old = (card.replaced || []).map((r: any) => cardLabel(r)).join(", ");
+    const { error } = await supabase.from("crm_activities").insert({
+      type: "note", subject_type: "company", subject_id: reqRow.company_id, contact_id: reqRow.contact_id || null,
+      direction: "inbound", is_internal: true,
+      body: `Card saved for monthly billing${site}: ${cardLabel(card)}${old ? ` (replaces ${old}, now deleted)` : ""}.`,
+      channel_metadata: { adyen: true, card_id: card.id, card_setup_request: reqRow.id },
+    });
+    if (error) console.error(`adyen-webhook: card timeline not written: ${error.message}`);
+  } catch (e) {
+    console.error(`adyen-webhook: card timeline not written: ${(e as Error).message}`);
+  }
 }
 
 /**

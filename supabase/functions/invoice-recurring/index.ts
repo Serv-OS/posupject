@@ -359,6 +359,7 @@ async function declinedEmail(supabase: any, inv: any, card: any, reason: string,
     <div style="margin-bottom:10px"><a href="${appUrl}/i/${inv.public_token}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">Pay invoice now</a></div>
     ${setup?.public_token ? `<div><a href="${appUrl}/card/${setup.public_token}" style="color:${accent};font-weight:600;font-size:14px">Use a different card</a></div>` : ""}
   </div>
+  <div style="font-size:13px;margin-top:14px"><a href="${appUrl}/account" style="color:${accent};font-weight:600">Manage your card and invoices</a></div>
   <div style="font-size:12px;color:#999;margin-top:18px">${name}${seller?.business_email ? ` · ${seller.business_email}` : ""}</div>
 </div>`;
     await sendInvoiceEmail(supabase, to, `Payment declined: invoice INV-${inv.invoice_number} from ${name}`, html);

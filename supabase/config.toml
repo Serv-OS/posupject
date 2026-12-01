@@ -79,3 +79,6 @@ verify_jwt = false
 verify_jwt = false
 [functions.ai-ask]
 verify_jwt = false
+
+[functions.customer-portal]
+verify_jwt = false

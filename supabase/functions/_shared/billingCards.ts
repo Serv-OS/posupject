@@ -11,7 +11,7 @@
 // card saved with no location pays the company's invoices that have no
 // location card of their own.
 
-import { listStoredCards, type AdyenConfig } from "./adyen.ts";
+import { listStoredCards, deleteStoredCard, type AdyenConfig } from "./adyen.ts";
 
 export const MAX_ATTEMPTS = 3;
 
@@ -131,12 +131,19 @@ export async function saveCardFromAdyen(
   let old = supabase.from("billing_cards").update({ active: false, removed_at: new Date().toISOString() })
     .eq("company_id", opts.companyId).eq("active", true).neq("id", card.id);
   old = opts.locationId ? old.eq("location_id", opts.locationId) : old.is("location_id", null);
-  const { error: oldErr } = await old;
+  const { data: replaced, error: oldErr } = await old.select("id, brand, last4, stored_payment_method_id, shopper_reference");
   if (oldErr) throw new Error(`old billing card not retired: ${oldErr.message}`);
   const { data: live, error: liveErr } = await supabase.from("billing_cards")
     .update({ active: true }).eq("id", card.id).select().single();
   if (liveErr) throw new Error(`billing card not switched on: ${liveErr.message}`);
-  return live;
+  // The card it replaced is deleted on Adyen too, so it can never be charged
+  // again (the consent runs "until I cancel or replace the card"). Best
+  // effort: the new card is already the one in use.
+  for (const r of replaced || []) {
+    try { await deleteStoredCard(cfg, r.stored_payment_method_id, r.shopper_reference); }
+    catch (e) { console.error(`billing card ${r.id} not deleted on Adyen: ${(e as Error).message}`); }
+  }
+  return Object.assign(live, { replaced: replaced || [] });
 }
 
 /** The card that pays this invoice, if one is saved. */

@@ -101,7 +101,10 @@ export default function PublicCardSetup({ token }) {
             <div className="text-xs text-slate-400 mt-3 text-center">Your card is held securely by our payment provider, Adyen. We never see the full number.</div>
           </>
         ))}
-        <div className="text-center text-[10px] text-slate-300 pt-6">Powered by ServOS</div>
+        <div className="text-center pt-6">
+          <a href="/account" className="text-sm font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2">Manage your card and invoices</a>
+        </div>
+        <div className="text-center text-[10px] text-slate-300 pt-4">Powered by ServOS</div>
       </div>
     </div>
   );

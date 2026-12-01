@@ -8,6 +8,7 @@ import PublicQuote from './components/PublicQuote.jsx';
 import PublicInvoice from './components/PublicInvoice.jsx';
 import PublicCardSetup from './components/PublicCardSetup.jsx';
 import PublicCreditNote from './components/PublicCreditNote.jsx';
+import CustomerPortal from './components/CustomerPortal.jsx';
 import BankCallback from './components/BankCallback.jsx';
 import BookingPage from './components/BookingPage.jsx';
 import OnboardingPack from './components/OnboardingPack.jsx';
@@ -30,6 +31,8 @@ export default function App() {
   const cardMatch = window.location.pathname.match(/^\/card\/([^/?#]+)/);
   // Public credit note route: /c/<token>
   const creditMatch = window.location.pathname.match(/^\/c\/([^/?#]+)/);
+  // Customer billing portal, email code sign in: /account
+  const accountMatch = /^\/account\/?$/.test(window.location.pathname);
   // Bank-feed OAuth return: /bank/callback?ref=<reference> (authenticated user)
   const bankCb = window.location.pathname.match(/^\/bank\/callback/);
 
@@ -63,6 +66,9 @@ export default function App() {
   }
   if (creditMatch) {
     return <PublicCreditNote token={decodeURIComponent(creditMatch[1])} />;
+  }
+  if (accountMatch) {
+    return <CustomerPortal />;
   }
   if (bankCb) {
     return <BankCallback />;

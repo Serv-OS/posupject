@@ -197,6 +197,8 @@ export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { pa
   // the figure paid is less than the total. An invoice with no credit gets
   // exactly the email it always did.
   const credited = Number(inv.amount_credited) || 0;
+  // The customer portal lives on the same site as the invoice link.
+  const account = /^https?:\/\/[^/]+\/i\//.test(link) ? link.replace(/^(https?:\/\/[^/]+)\/.*$/, "$1/account") : "";
   const allocated = amountAllocated(inv);
   const left = balanceDue(inv);
   const creditParts = [
@@ -220,6 +222,7 @@ export function invoiceEmailHtml(inv: any, seller: any, link: string, opts: { pa
     <div><a href="${link}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:10px">${opts.paid || (creditParts.length && left <= 0) ? "View invoice" : "View &amp; pay invoice"}</a></div>
     <div style="font-size:12px;color:#999;margin-top:16px">Or copy this link: <a href="${link}" style="color:${accent}">${link}</a></div>
   </div>
+  ${account ? `<div style="font-size:13px;margin-top:14px"><a href="${account}" style="color:${accent};font-weight:600">Manage your card and invoices</a></div>` : ""}
   <div style="font-size:12px;color:#999;margin-top:18px">${name}${seller.business_email ? ` · ${seller.business_email}` : ""}${seller.business_phone ? ` · ${seller.business_phone}` : ""}</div>
 </div>`;
   return { subject, html };
