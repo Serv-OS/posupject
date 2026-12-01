@@ -71,6 +71,12 @@ export default function CardMoneyTab() {
         </div>
       ))}
 
+      {data && Object.entries(data.servos_billing || {}).map(([c, b]) => (
+        <div key={c} className="text-sm text-muted">
+          Not counted above: {b.payments} customer payment{b.payments === 1 ? '' : 's'} of our own invoices by card ({whole(b.volume, c)}), with {money(b.adyen_cost, c)} of Adyen fees. That is money paid to us, not a venue's sales; the card fee is our cost.
+        </div>
+      ))}
+
       {data && (
         <div className="glass-card rounded-2xl overflow-x-auto">
           <table className="w-full text-sm">

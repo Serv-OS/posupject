@@ -59,5 +59,5 @@ Deno.serve(async (req) => {
     const { by_type, ...rest } = v;
     return { ...rest, name: l?.name || null, company: l?.company?.name || null, location_id: l?.id || null, crm };
   });
-  return json({ ok: true, month, buy: data.buy, read: data.read, venues });
+  return json({ ok: true, month, buy: data.buy, read: data.read, venues, servos_billing: data.servos_billing || {} });
 });
