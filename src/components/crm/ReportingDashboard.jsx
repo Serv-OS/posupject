@@ -803,9 +803,9 @@ export default function ReportingDashboard({ profile, onNavigate }) {
                         </thead>
                         <tbody>
                           {[
-                            ['Software (monthly plans)', m.wonSaas, m.openSaas, 'per year'],
-                            ['Card processing: our margin, as typed on the deals', m.wonPayments, m.openPayments, 'per year'],
-                            ['Card processing: our margin, worked out from each site\'s card rates', null, m.cardArr, 'per year'],
+                            ['Software subscriptions', m.wonSaas, m.openSaas, 'per year'],
+                            ['Card processing profit (from deals)', m.wonPayments, m.openPayments, 'per year'],
+                            ['Card processing profit (from card rates)', null, m.cardArr, 'per year'],
                             ['Hardware and set up', m.wonOneOff, m.openOneOff, 'once'],
                           ].map(([l, w, o, kind]) => (
                             <tr key={l} className="border-t border-bdr">
