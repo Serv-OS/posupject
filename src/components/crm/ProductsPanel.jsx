@@ -1,3 +1,4 @@
+import { US_TAX_STATES, taxCategory } from '../../lib/usTax';
 import { useEffect, useState } from 'react';
 import { INV_CATEGORIES } from '../../lib/inventoryOps';
 import { supabase } from '../../lib/supabase';
@@ -345,6 +346,21 @@ export default function ProductsPanel({ profile }) {
                             <span className="text-[11px] text-dim ml-2">Cost inc {TAX}: {fmtMoney(Number(eff.cost_price) * (1 + Number(draft.cost_tax_rate) / 100), CATALOGUE_CCY)}</span>
                           )}</div>
                       )}
+                      {r.ccy === 'USD' && (() => {
+                        // Sales tax is added on the quote or invoice from the customer's state (1 Dec 2026).
+                        const cat = taxCategory({ category: draft.category, name: draft.name });
+                        const taxed = Object.entries(US_TAX_STATES).filter(([, st]) => st.registered && st.taxable[cat]).map(([, st]) => st.name);
+                        return (
+                          <div>
+                            <label className={label}>Sales tax</label>
+                            <div className="text-[11px] text-muted leading-snug">
+                              {taxed.length
+                                ? <>Taxed in <b className="text-paper">{taxed.join(', ')}</b>, at the customer's local rate, added automatically on quotes and invoices. Not taxed in other states.</>
+                                : <>Not taxed. {cat === 'saas' ? 'Software' : cat === 'payments' ? 'Card processing' : 'This'} is not taxed in the states we charge tax in.</>}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
                 </div>

@@ -1,3 +1,5 @@
+import { useUsTax } from '../../lib/useUsTax';
+import { usLineTaxRate, taxCategory, usTaxSentence } from '../../lib/usTax';
 import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -184,12 +186,16 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
     loadHistory();
   }, [invoiceId, loadAllocations, loadHistory]);
 
+  // US sales tax by the site's state (1 Dec 2026): California at the address's exact rate on hardware.
+  // Called before the loading return below: a hook must run on every render.
+  const usTax = useUsTax(inv?.location_id, inv?.currency || 'GBP');
   if (!inv) return <div className="h-full flex items-center justify-center text-dim text-sm">Loading invoice…</div>;
 
   const st = invStatus(inv);
   const locked = ['paid', 'void'].includes(inv.status);
   // The invoice's own currency drives every symbol, label and default below.
   const cur = inv.currency || 'GBP';
+  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products)) : defaultTaxRateFor(cur));
   const m = (v) => money(v, cur);
   const taxLbl = taxLabelFor(cur);
   // Changing currency re-bases the DEFAULT tax rates: lines still on the old
@@ -795,6 +801,12 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
           <div className="glass-card rounded-2xl p-5 space-y-2">
             <div className="flex items-center gap-3">
               <span className={label + ' !mb-0'}>Line items</span>
+              {cur === 'USD' && inv.location_id && (
+                <span className="text-[11px] text-muted">
+                  {usTax ? usTaxSentence(usTax) : 'Sales tax: looking up the site\'s rate…'}
+                  {usTax?.state && !linesLocked && <button type="button" onClick={() => setLines((prev) => prev.map((l) => ({ ...l, tax_rate: lineTax(l) })))} className="ml-2 text-ember font-semibold hover:underline">Apply to all lines</button>}
+                </span>
+              )}
               {!linesLocked && (
                 <div className="ml-auto flex items-center gap-3">
                   {products.length > 0 ? (
@@ -803,7 +815,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                         const p = products.find(x => x.id === e.target.value);
                         if (p) setLines(prev => {
                           const blank = prev.length === 1 && !(prev[0].name || '').trim();
-                          const line = { _new: true, product_id: p.id, name: p.name, description: lineDescriptionFor(p, bundleRows, products, cur), qty: 1, unit_price: unitPriceFor(p, cur), tax_rate: defaultTaxRateFor(cur) };
+                          const line = { _new: true, product_id: p.id, name: p.name, description: lineDescriptionFor(p, bundleRows, products, cur), qty: 1, unit_price: unitPriceFor(p, cur), tax_rate: lineTax({ product_id: p.id, category: p.category, name: p.name }) };
                           return blank ? [line] : [...prev, line];
                         });
                       }}>

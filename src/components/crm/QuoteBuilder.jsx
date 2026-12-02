@@ -1,3 +1,5 @@
+import { useUsTax } from '../../lib/useUsTax';
+import { usLineTaxRate, taxCategory, usTaxSentence } from '../../lib/usTax';
 import { customerBase } from '../../lib/customerUrl';
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -94,6 +96,9 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
 
   // Quote currency drives every figure, label and tax default on this screen.
   const cur = quote?.currency || 'GBP';
+  // US sales tax by the site's state (1 Dec 2026): California at the address's exact rate on hardware.
+  const usTax = useUsTax(quote?.location_id, cur);
+  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products)) : defaultTaxRateFor(cur));
   // What the pickers offer: parts only products stay out (they still price lines already on the quote).
   const forSale = products.filter(isSellable);
   const unpriced = forSale.filter(p => !isPricedIn(p, cur));
@@ -209,11 +214,12 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
   const setQ = (k, v) => setQuote(prev => ({ ...prev, [k]: v }));
   const updateItem = (idx, patch) => setItems(items.map((it, i) => i === idx ? { ...it, ...patch } : it));
   const removeItem = (idx) => setItems(items.filter((_, i) => i !== idx));
-  const addCustom = () => setItems([...items, { product_id: null, name: '', description: '', category: 'hardware', billing_type: 'one_off', qty: 1, unit_price: 0, discount: 0, tax_rate: defaultTaxRateFor(cur) }]);
+  const addCustom = () => setItems([...items, { product_id: null, name: '', description: '', category: 'hardware', billing_type: 'one_off', qty: 1, unit_price: 0, discount: 0, tax_rate: lineTax({ category: 'hardware' }) }]);
   const addProduct = (p) => setItems([...items, {
     product_id: p.id, name: p.name, description: lineDescriptionFor(p, bundleRows, products, cur), category: p.category,
-    billing_type: p.billing_type, qty: 1, unit_price: unitPriceFor(p, cur), discount: 0, tax_rate: defaultTaxRateFor(cur),
+    billing_type: p.billing_type, qty: 1, unit_price: unitPriceFor(p, cur), discount: 0, tax_rate: lineTax({ product_id: p.id, category: p.category, name: p.name }),
   }]);
+  const applyUsTax = () => setItems(items.map((it) => ({ ...it, tax_rate: lineTax(it) })));
 
   // Which lines are one of a pair, by index, for the warning and the red ring.
   const duplicateIdx = useMemo(() => {
@@ -618,6 +624,12 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
             <div className="glass-card rounded-2xl overflow-hidden">
               <div className="px-4 py-3 border-b border-bdr flex items-center gap-2">
                 <h3 className="text-sm font-bold text-paper">Line items</h3>
+                {cur === 'USD' && quote?.location_id && (
+                  <span className="text-[11px] text-muted ml-2">
+                    {usTax ? usTaxSentence(usTax) : 'Sales tax: looking up the site\'s rate…'}
+                    {usTax?.state && <button type="button" onClick={applyUsTax} className="ml-2 text-ember font-semibold hover:underline">Apply to all lines</button>}
+                  </span>
+                )}
                 {canWrite && (
                   <div className="ml-auto flex items-center gap-2">
                     <select className={cell + ' text-xs'} value="" onChange={e => { const p = products.find(x => x.id === e.target.value); if (p) addProduct(p); e.target.value = ''; }}>
