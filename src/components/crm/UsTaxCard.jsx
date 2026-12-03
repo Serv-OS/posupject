@@ -40,6 +40,83 @@ function useSalesByState() {
   }, []);
   return res;
 }
+// Findings from the monthly law check (us-tax-law-check) that wait for the owner.
+function useLawChecks() {
+  const [rows, setRows] = useState(null);
+  const load = async () => {
+    const { data, error } = await supabase.from('us_tax_law_checks').select('*').order('run_at', { ascending: false }).limit(300);
+    setRows(error ? [] : data || []);
+  };
+  useEffect(() => { load(); }, []);
+  return [rows, load];
+}
+
+function LawFindings({ checks, states, isOwner, profile, onDone }) {
+  const open = (checks || []).filter((c) => c.outcome === 'review' && !c.reviewed_at);
+  const [busy, setBusy] = useState(null);
+  const [msg, setMsg] = useState('');
+  if (!open.length) return null;
+  const name = (st) => states.find((s) => s.state === st)?.name || st;
+  const decide = async (c, apply) => {
+    setBusy(c.id); setMsg('');
+    try {
+      if (apply) {
+        const today = new Date().toISOString().slice(0, 10);
+        for (const f of c.findings || []) {
+          const r = f.proposed_rule;
+          if (!f.enacted || !r || !/^\d{4}-\d{2}-\d{2}$/.test(r.from || '')) continue;
+          const { error } = await supabase.from('us_tax_rules').upsert({
+            state: c.state, from_date: r.from, hardware: !!r.hardware, saas: !!r.saas, services: !!r.services, payments: !!r.payments,
+            saas_share: r.saas_share ?? null, saas_rate_pct: r.saas_rate_pct ?? null,
+            source: f.source_url || null, note: f.what || null, checked_on: today, updated_at: new Date().toISOString(), updated_by: profile?.id || null,
+          }, { onConflict: 'state,from_date' });
+          if (error) throw error;
+        }
+        if (c.nexus?.sales_usd) {
+          const { error } = await supabase.from('us_tax_states').update({
+            nexus_sales_usd: c.nexus.sales_usd, nexus_transactions: c.nexus.transactions ?? null, nexus_note: c.nexus.note || null,
+            updated_at: new Date().toISOString(), updated_by: profile?.id || null,
+          }).eq('state', c.state);
+          if (error) throw error;
+        }
+      }
+      const { error } = await supabase.from('us_tax_law_checks').update({ reviewed_at: new Date().toISOString(), reviewed_by: profile?.id || null, decision: apply ? 'applied' : 'dismissed' }).eq('id', c.id);
+      if (error) throw error;
+      onDone();
+    } catch (e) { setMsg(e.message); }
+    setBusy(null);
+  };
+  return (
+    <div className="space-y-2">
+      <div className="text-xs font-bold text-paper">Law check: {open.length} to review</div>
+      {open.map((c) => {
+        const applicable = (c.findings || []).some((f) => f.enacted && f.proposed_rule) || !!c.nexus?.sales_usd;
+        return (
+          <div key={c.id} className="rounded-xl border border-ember/30 bg-ember/5 px-3 py-2.5 space-y-1.5">
+            <div className="text-xs text-paper"><b>{name(c.state)}</b> <span className="text-dim">checked {fmtDate(c.run_at)}</span></div>
+            <div className="text-xs text-muted">{c.summary}</div>
+            {(c.findings || []).map((f, i) => (
+              <div key={i} className="text-[11px] text-muted pl-3 border-l-2 border-bdr">
+                <span className={`font-bold ${f.enacted ? 'text-ember' : 'text-dim'}`}>{f.enacted ? 'LAW' : 'PROPOSED'}</span>{f.effective_from ? ` from ${fmtDate(f.effective_from)}` : ''}: {f.what}
+                {f.proposed_rule && <span className="text-paper"> Would set: {CATS.filter((k) => f.proposed_rule[k.key]).map((k) => k.label).join(', ') || 'nothing'} taxed from {fmtDate(f.proposed_rule.from)}.</span>}
+                {f.source_url && /^https?:\/\//.test(f.source_url) && <> <a href={f.source_url} target="_blank" rel="noreferrer" className="text-ember hover:underline">Source</a></>}
+              </div>
+            ))}
+            {c.nexus?.sales_usd && <div className="text-[11px] text-muted pl-3 border-l-2 border-bdr">Register level now {money(c.nexus.sales_usd)}{c.nexus.transactions ? ` or ${c.nexus.transactions} sales` : ''}. {c.nexus.note}</div>}
+            {isOwner && (
+              <div className="flex items-center gap-2 pt-1">
+                {applicable && <button disabled={busy === c.id} onClick={() => decide(c, true)} className="px-2.5 py-1 rounded-lg bg-ember text-white text-[11px] font-semibold disabled:opacity-50">Apply to the table</button>}
+                <button disabled={busy === c.id} onClick={() => decide(c, false)} className="px-2.5 py-1 rounded-lg border border-bdr text-paper text-[11px] font-semibold disabled:opacity-50">{applicable ? 'Dismiss' : 'Noted'}</button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {msg && <div className="text-[11px] text-red-600">{msg}</div>}
+    </div>
+  );
+}
+
 const LEVEL = { over: 'text-red-600', close: 'text-amber-600', ok: 'text-muted', none: 'text-dim' };
 
 // Settings > US sales tax (3 Dec 2026). The state by state table of what we
@@ -66,6 +143,7 @@ function Mark({ rule, cat }) {
 export default function UsTaxCard({ profile }) {
   const [table, reload] = useUsTaxTable();
   const sales = useSalesByState();
+  const [checks, reloadChecks] = useLawChecks();
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
@@ -127,6 +205,7 @@ export default function UsTaxCard({ profile }) {
             </div>
           )
         )}
+        {table.live && <LawFindings checks={checks} states={table.states} isOwner={isOwner} profile={profile} onDone={() => { reload(); reloadChecks(); }} />}
         {sales?.unplaced?.count > 0 && (
           <div className="text-[11px] text-amber-700">{sales.unplaced.count} US invoice{sales.unplaced.count > 1 ? 's' : ''} ({money(Math.round(sales.unplaced.amount))}) have no site ZIP, so they are not counted in any state. Add a ZIP to those sites.</div>
         )}
@@ -160,21 +239,21 @@ export default function UsTaxCard({ profile }) {
             <tbody>
               {rows.map((r) => (
                 <FragmentRow key={r.state} r={r} open={open === r.state} onToggle={() => setOpen(open === r.state ? null : r.state)}
-                  isOwner={isOwner && table.live} profile={profile} reload={reload} />
+                  isOwner={isOwner && table.live} profile={profile} reload={() => { reload(); reloadChecks(); }} checks={(checks || []).filter((c) => c.state === r.state)} />
               ))}
             </tbody>
           </table>
         </div>
         <div className="text-[11px] text-dim leading-snug">
           Software = our monthly POS subscription. Set up = installation, set up and training on its own line. Card fees = card processing on its own line. Our sales = our US invoices before tax, less credit notes, by the site's state: the highest of this year, last year and the last 12 months.
-          This table is our reading of public rules, not tax advice. Check big decisions with a US accountant.
+          Every state's law is rechecked about once a month (2 states a day); anything new waits above for you to apply. This table is our reading of public rules, not tax advice. Check big decisions with a US accountant.
         </div>
       </div>
     </div>
   );
 }
 
-function FragmentRow({ r, open, onToggle, isOwner, profile, reload }) {
+function FragmentRow({ r, open, onToggle, isOwner, profile, reload, checks }) {
   return (
     <>
       <tr onClick={onToggle} className={`border-b border-bdr/60 cursor-pointer hover:bg-card/60 ${open ? 'bg-card/60' : ''}`}>
@@ -193,7 +272,7 @@ function FragmentRow({ r, open, onToggle, isOwner, profile, reload }) {
       {open && (
         <tr className="border-b border-bdr bg-card/40">
           <td colSpan={11} className="px-5 py-4">
-            <StateEditor r={r} isOwner={isOwner} profile={profile} reload={reload} />
+            <StateEditor r={r} isOwner={isOwner} profile={profile} reload={reload} checks={checks} />
           </td>
         </tr>
       )}
@@ -201,7 +280,7 @@ function FragmentRow({ r, open, onToggle, isOwner, profile, reload }) {
   );
 }
 
-function StateEditor({ r, isOwner, profile, reload }) {
+function StateEditor({ r, isOwner, profile, reload, checks }) {
   const [st, setSt] = useState({ registered: !!r.registered, registered_from: r.registered_from || '', nexus_sales_usd: r.nexus_sales_usd ?? '', nexus_transactions: r.nexus_transactions ?? '', nexus_note: r.nexus_note || '', note: r.note || '' });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
@@ -222,6 +301,18 @@ function StateEditor({ r, isOwner, profile, reload }) {
     if (error) { setMsg(error.message); return; }
     setMsg('Saved'); reload();
   };
+
+  const [running, setRunning] = useState(false);
+  const runCheck = async () => {
+    setRunning(true); setMsg('');
+    const { data, error } = await supabase.functions.invoke('us-tax-law-check', { body: { state: r.state } });
+    setRunning(false);
+    if (error || data?.error) { setMsg(data?.error || error.message); return; }
+    const res = data?.results?.[0];
+    setMsg(res?.outcome === 'no_change' ? 'Law check: no change' : res?.outcome === 'review' ? 'Law check: something to review (see the top)' : `Law check failed: ${res?.summary || ''}`);
+    reload();
+  };
+  const last = (checks || [])[0];
 
   const addChange = async () => {
     const cur = r.rule || { taxable: { hardware: true, saas: false, services: false, payments: false } };
@@ -257,6 +348,11 @@ function StateEditor({ r, isOwner, profile, reload }) {
           {msg && <span className={`text-xs ${msg === 'Saved' ? 'text-emerald-600' : 'text-red-600'}`}>{msg}</span>}
         </div>
       )}
+
+      <div className="text-[11px] text-muted flex flex-wrap items-center gap-3">
+        <span>Law check: {last ? <>{fmtDate(last.run_at)}, {last.outcome === 'no_change' ? 'no change' : last.outcome === 'review' ? (last.reviewed_at ? `reviewed (${last.decision})` : 'waiting for review') : 'failed'}{last.summary && last.outcome !== 'error' ? `. ${last.summary}` : ''}</> : 'not run yet'}</span>
+        {isOwner && r.has_sales_tax !== false && <button disabled={running} onClick={runCheck} className="px-2.5 py-1 rounded-lg border border-bdr text-paper font-semibold disabled:opacity-50">{running ? 'Checking, about a minute...' : 'Check the law now'}</button>}
+      </div>
 
       <div>
         <div className="flex items-center gap-3 mb-2">
