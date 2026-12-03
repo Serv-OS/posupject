@@ -1,7 +1,46 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { pickRule, pickNext } from '../../lib/usTax';
 import { useUsTaxTable } from '../../lib/useUsTaxTable';
+import { salesByState, nexusStatus, siteState } from '../../lib/usNexus';
+
+// Our USD invoices since 1 January last year, placed in the state of the site
+// (or the company's first site), for the "must register" tracker.
+function useSalesByState() {
+  const [res, setRes] = useState(null);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const since = `${new Date().getUTCFullYear() - 1}-01-01`;
+      const invs = [];
+      for (let from = 0; ; from += 1000) { // PostgREST returns at most 1000 rows a call
+        let q = await supabase.from('invoices').select('issue_date, subtotal, total, amount_credited, location_id, company_id, status')
+          .eq('currency', 'USD').in('status', ['sent', 'viewed', 'paid']).gte('issue_date', since).order('issue_date').range(from, from + 999);
+        if (q.error) q = await supabase.from('invoices').select('issue_date, subtotal, total, location_id, company_id, status')
+          .eq('currency', 'USD').in('status', ['sent', 'viewed', 'paid']).gte('issue_date', since).order('issue_date').range(from, from + 999);
+        if (q.error) { if (live) setRes({ error: q.error.message }); return; }
+        invs.push(...(q.data || []));
+        if ((q.data || []).length < 1000) break;
+      }
+      const locIds = [...new Set(invs.map((i) => i.location_id).filter(Boolean))];
+      const coIds = [...new Set(invs.filter((i) => !i.location_id && i.company_id).map((i) => i.company_id))];
+      const locs = {}; const coLoc = {};
+      for (let i = 0; i < locIds.length; i += 200) {
+        const { data } = await supabase.from('locations').select('id, postcode, address').in('id', locIds.slice(i, i + 200));
+        for (const l of data || []) locs[l.id] = l;
+      }
+      for (let i = 0; i < coIds.length; i += 200) {
+        const { data } = await supabase.from('locations').select('company_id, postcode, address').in('company_id', coIds.slice(i, i + 200));
+        for (const l of data || []) if (!coLoc[l.company_id] && siteState(l)) coLoc[l.company_id] = l;
+      }
+      const out = salesByState(invs, (inv) => siteState(inv.location_id ? locs[inv.location_id] : coLoc[inv.company_id]));
+      if (live) setRes(out);
+    })().catch((e) => { if (live) setRes({ error: e.message }); });
+    return () => { live = false; };
+  }, []);
+  return res;
+}
+const LEVEL = { over: 'text-red-600', close: 'text-amber-600', ok: 'text-muted', none: 'text-dim' };
 
 // Settings > US sales tax (3 Dec 2026). The state by state table of what we
 // charge sales tax on. Built from public sources (state revenue pages and the
@@ -26,6 +65,7 @@ function Mark({ rule, cat }) {
 
 export default function UsTaxCard({ profile }) {
   const [table, reload] = useUsTaxTable();
+  const sales = useSalesByState();
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
   const [show, setShow] = useState('all');
@@ -36,18 +76,21 @@ export default function UsTaxCard({ profile }) {
     const list = table.live ? table.states : Object.values(table.entries).map((e) => ({ state: e.state, name: e.name, registered: e.registered, has_sales_tax: true }));
     return list.map((s) => {
       const e = table.entries[s.state];
-      return { ...s, rule: pickRule(e?.rules), next: pickNext(e?.rules), rules: e?.rules || [] };
+      return { ...s, rule: pickRule(e?.rules), next: pickNext(e?.rules), rules: e?.rules || [], nexus: nexusStatus(s, sales?.byState?.[s.state]) };
     }).filter((r) => {
       if (q && !`${r.state} ${r.name}`.toLowerCase().includes(q.toLowerCase())) return false;
       if (show === 'registered') return r.registered;
       if (show === 'software') return r.rule?.taxable.saas;
       if (show === 'changes') return !!r.next;
+      if (show === 'sales') return r.nexus.sales > 0;
       return true;
     });
-  }, [table, q, show]);
+  }, [table, q, show, sales]);
 
   if (!table) return null;
   const registered = Object.values(table.entries).filter((e) => e.registered).map((e) => e.name);
+  const warn = table.live ? table.states.map((s) => ({ s, n: nexusStatus(s, sales?.byState?.[s.state]) }))
+    .filter(({ s, n }) => !s.registered && (n.level === 'over' || n.level === 'close')).sort((a, b) => b.n.pct - a.n.pct) : [];
   const counts = table.live ? {
     software: table.states.filter((s) => pickRule(table.entries[s.state]?.rules)?.taxable.saas).length,
     changes: table.states.filter((s) => pickNext(table.entries[s.state]?.rules)).length,
@@ -68,6 +111,26 @@ export default function UsTaxCard({ profile }) {
           Every other state shows what <i>would</i> be taxed if we registered there. Rate by address: California (state lookup). Other states need a rate source before we register.
           {counts && <> {counts.software} states tax software. {counts.changes} have a law change coming.</>}
         </div>
+        {table.live && sales && !sales.error && (
+          warn.length ? (
+            <div className="space-y-1.5">
+              {warn.map(({ s, n }) => (
+                <div key={s.state} className={`text-xs rounded-xl px-3 py-2 border ${n.level === 'over' ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
+                  <b>{s.name}:</b> our sales are {money(Math.round(n.sales))}{s.nexus_transactions ? ` (${n.count} invoices)` : ''}, {Math.round(n.pct * 100)}% of the {money(s.nexus_sales_usd)} level.
+                  {n.level === 'over' ? ' We have passed it: we must register and start charging tax there. Speak to the accountant.' : ' Close: plan to register before we pass it.'}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2">
+              No state is close to its register level. We warn here at 75%.
+            </div>
+          )
+        )}
+        {sales?.unplaced?.count > 0 && (
+          <div className="text-[11px] text-amber-700">{sales.unplaced.count} US invoice{sales.unplaced.count > 1 ? 's' : ''} ({money(Math.round(sales.unplaced.amount))}) have no site ZIP, so they are not counted in any state. Add a ZIP to those sites.</div>
+        )}
+        {sales?.error && <div className="text-[11px] text-red-600">Could not count sales per state: {sales.error}</div>}
         {!table.live && (
           <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
             The state table is not set up yet (run SQL file 139). Showing the built in California rules.
@@ -76,7 +139,7 @@ export default function UsTaxCard({ profile }) {
         {table.live && (
           <div className="flex flex-wrap items-center gap-2">
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a state" className="px-3 py-1.5 bg-card border border-bdr rounded-xl text-sm text-paper w-40 focus:outline-none focus:border-ember" />
-            {[['all', 'All'], ['registered', 'Registered'], ['software', 'Taxes software'], ['changes', 'Changes coming']].map(([k, l]) => (
+            {[['all', 'All'], ['registered', 'Registered'], ['software', 'Taxes software'], ['changes', 'Changes coming'], ['sales', 'Where we sell']].map(([k, l]) => (
               <button key={k} onClick={() => setShow(k)} className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${show === k ? 'bg-ember text-white border-ember' : 'border-bdr text-muted hover:text-paper'}`}>{l}</button>
             ))}
           </div>
@@ -89,6 +152,7 @@ export default function UsTaxCard({ profile }) {
                 <th className="text-left px-2 py-2">Registered</th>
                 {CATS.map((c) => <th key={c.key} className="text-left px-2 py-2">{c.label}</th>)}
                 <th className="text-left px-2 py-2">Change coming</th>
+                <th className="text-left px-2 py-2">Our sales</th>
                 <th className="text-left px-2 py-2">Must register at</th>
                 <th className="text-left px-2 py-2 pr-5">Checked</th>
               </tr>
@@ -102,7 +166,7 @@ export default function UsTaxCard({ profile }) {
           </table>
         </div>
         <div className="text-[11px] text-dim leading-snug">
-          Software = our monthly POS subscription. Set up = installation, set up and training on its own line. Card fees = card processing on its own line.
+          Software = our monthly POS subscription. Set up = installation, set up and training on its own line. Card fees = card processing on its own line. Our sales = our US invoices before tax, less credit notes, by the site's state: the highest of this year, last year and the last 12 months.
           This table is our reading of public rules, not tax advice. Check big decisions with a US accountant.
         </div>
       </div>
@@ -120,12 +184,15 @@ function FragmentRow({ r, open, onToggle, isOwner, profile, reload }) {
           ? <td colSpan={4} className="px-2 py-2 text-dim">No state sales tax</td>
           : CATS.map((c) => <td key={c.key} className="px-2 py-2 whitespace-nowrap"><Mark rule={r.rule} cat={c.key} /></td>)}
         <td className="px-2 py-2 whitespace-nowrap">{r.next ? <span className="text-ember font-semibold">{fmtDate(r.next.from)}</span> : <span className="text-dim">None</span>}</td>
+        <td className={`px-2 py-2 whitespace-nowrap ${LEVEL[r.nexus.level]}`} title="Highest of this year, last year and the last 12 months, before tax">
+          {r.nexus.sales > 0 ? <><b>{money(Math.round(r.nexus.sales))}</b>{r.nexus.level !== 'none' ? <span className="text-[10px]"> ({Math.round(r.nexus.pct * 100)}%)</span> : null}</> : <span className="text-dim">None</span>}
+        </td>
         <td className="px-2 py-2 whitespace-nowrap text-muted">{money(r.nexus_sales_usd)}{r.nexus_transactions ? ` or ${r.nexus_transactions} sales` : ''}</td>
         <td className="px-2 py-2 pr-5 whitespace-nowrap text-muted">{fmtDate(r.rule?.checked)}</td>
       </tr>
       {open && (
         <tr className="border-b border-bdr bg-card/40">
-          <td colSpan={10} className="px-5 py-4">
+          <td colSpan={11} className="px-5 py-4">
             <StateEditor r={r} isOwner={isOwner} profile={profile} reload={reload} />
           </td>
         </tr>
