@@ -1,19 +1,54 @@
 // US sales tax for ServOS's own quotes and invoices (Peter, 1 Dec 2026: "tax is
-// added based on the state the customer is in", as automatic as possible).
+// added based on the state the customer is in", as automatic as possible;
+// 2 Dec 2026: built from public information, no paid tax software).
 //
 // The rules, in plain terms:
 //  - Tax follows the state the customer's site is in, never where we work from.
 //  - We only charge a state's tax once we are registered there. Today that is
 //    California only (we are based there). Every other state: no tax.
-//  - In California, hardware is taxed; software (SaaS), card processing and
-//    separately stated set up are not.
+//  - What is taxed changes over time, so each state keeps DATED rules. The rule
+//    used is the one in force on the document's date (invoice issue date).
 //  - California's exact rate for the site's address (city and district taxes)
-//    comes from the state's own free lookup (CDTFA), via the us-tax-rate function.
-// Adding a state = one line here once ServOS registers there.
+//    comes from the state's own free lookup (CDTFA), via _shared/usTaxRate.ts.
+// Adding a state = one entry here once ServOS registers there.
 
-export const US_TAX_STATES = {
-  CA: { name: 'California', registered: true, taxable: { hardware: true, saas: false, payments: false, services: false } },
+export const TAX_CATEGORIES = ['hardware', 'saas', 'services', 'payments'];
+
+export const US_TAX_RULES = {
+  CA: {
+    name: 'California',
+    registered: true,
+    rules: [
+      // SB 122: software as a service and other digital products become taxable.
+      { from: '2027-01-01', taxable: { hardware: true, saas: true, payments: false, services: false },
+        source: 'California SB 122 (2025), CDTFA Special Notice L-1036' },
+      { from: '1900-01-01', taxable: { hardware: true, saas: false, payments: false, services: false },
+        source: 'CDTFA Publication 109; Regulation 1502' },
+    ],
+  },
 };
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+/** The rule in force in a state on a date ('YYYY-MM-DD'), or null. */
+export function ruleOn(state, date) {
+  const st = US_TAX_RULES[state];
+  if (!st) return null;
+  const d = String(date || todayIso()).slice(0, 10);
+  return st.rules.find((r) => r.from <= d) || null;
+}
+
+/** The next dated change after a date, or null (for "changes on ..." notes). */
+export function nextChange(state, date) {
+  const st = US_TAX_RULES[state];
+  if (!st) return null;
+  const d = String(date || todayIso()).slice(0, 10);
+  return [...st.rules].reverse().find((r) => r.from > d) || null;
+}
+
+/** Back compatible view: each state with the rule in force today. */
+export const US_TAX_STATES = Object.fromEntries(Object.entries(US_TAX_RULES)
+  .map(([k, v]) => [k, { name: v.name, registered: v.registered, taxable: ruleOn(k)?.taxable || {} }]));
 
 // First three ZIP digits -> state (USPS ranges).
 const ZIP3 = [
@@ -47,19 +82,33 @@ export function taxCategory(line, products = []) {
   return 'hardware';
 }
 
-/** The sales tax % for one line of a USD document. tax = { state, rate_pct } from us-tax-rate. */
-export function usLineTaxRate(tax, category) {
-  const st = US_TAX_STATES[tax?.state];
+/** The sales tax % for one line of a USD document on a date. tax = { state, rate_pct } from us-tax-rate. */
+export function usLineTaxRate(tax, category, date) {
+  const st = US_TAX_RULES[tax?.state];
   if (!st || !st.registered) return 0;
-  return st.taxable[category] ? Number(tax.rate_pct) || 0 : 0;
+  const rule = ruleOn(tax.state, date);
+  return rule?.taxable[category] ? Number(tax.rate_pct) || 0 : 0;
 }
 
-/** One plain sentence for the screen. */
-export function usTaxSentence(tax) {
+const LABEL = { hardware: 'hardware', saas: 'software', services: 'set up', payments: 'card processing' };
+const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
+/** One plain sentence for the screen, for a document dated `date`. */
+export function usTaxSentence(tax, date) {
   if (!tax) return '';
   if (!tax.state) return 'Sales tax: add a US ZIP code to the site so the tax can be worked out.';
-  const st = US_TAX_STATES[tax.state];
+  const st = US_TAX_RULES[tax.state];
   if (!st?.registered) return `Sales tax: none. We are not registered in ${tax.state}.`;
   if (tax.rate_pct == null) return `Sales tax: the ${st.name} rate could not be looked up. ${tax.error || ''}`.trim();
-  return `Sales tax: ${tax.rate_pct}% (${tax.jurisdiction || st.name}) on hardware. Software and card processing are not taxed in ${st.name}.`;
+  const rule = ruleOn(tax.state, date);
+  const yes = TAX_CATEGORIES.filter((c) => rule?.taxable[c]).map((c) => LABEL[c]);
+  const no = TAX_CATEGORIES.filter((c) => !rule?.taxable[c]).map((c) => LABEL[c]);
+  let out = `Sales tax: ${tax.rate_pct}% (${tax.jurisdiction || st.name}) on ${list(yes) || 'nothing'}.`;
+  if (no.length) out += ` ${list(no).replace(/^./, (c) => c.toUpperCase())} ${no.length > 1 ? 'are' : 'is'} not taxed in ${st.name}.`;
+  const next = nextChange(tax.state, date);
+  if (next) {
+    const added = TAX_CATEGORIES.filter((c) => next.taxable[c] && !rule?.taxable[c]).map((c) => LABEL[c]);
+    if (added.length) out += ` From ${new Date(next.from + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${list(added)} ${added.length > 1 ? 'are' : 'is'} taxed too.`;
+  }
+  return out;
 }

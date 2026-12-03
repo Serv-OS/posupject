@@ -98,7 +98,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
   const cur = quote?.currency || 'GBP';
   // US sales tax by the site's state (1 Dec 2026): California at the address's exact rate on hardware.
   const usTax = useUsTax(quote?.location_id, cur);
-  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products)) : defaultTaxRateFor(cur));
+  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products), (quote?.go_live_date || undefined)) : defaultTaxRateFor(cur));
   // What the pickers offer: parts only products stay out (they still price lines already on the quote).
   const forSale = products.filter(isSellable);
   const unpriced = forSale.filter(p => !isPricedIn(p, cur));
@@ -626,7 +626,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                 <h3 className="text-sm font-bold text-paper">Line items</h3>
                 {cur === 'USD' && quote?.location_id && (
                   <span className="text-[11px] text-muted ml-2">
-                    {usTax ? usTaxSentence(usTax) : 'Sales tax: looking up the site\'s rate…'}
+                    {usTax ? usTaxSentence(usTax, (quote?.go_live_date || undefined)) : 'Sales tax: looking up the site\'s rate…'}
                     {usTax?.state && <button type="button" onClick={applyUsTax} className="ml-2 text-ember font-semibold hover:underline">Apply to all lines</button>}
                   </span>
                 )}

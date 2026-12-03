@@ -1,4 +1,4 @@
-import { US_TAX_STATES, taxCategory } from '../../lib/usTax';
+import { US_TAX_STATES, US_TAX_RULES, nextChange, taxCategory } from '../../lib/usTax';
 import { useEffect, useState } from 'react';
 import { INV_CATEGORIES } from '../../lib/inventoryOps';
 import { supabase } from '../../lib/supabase';
@@ -357,6 +357,11 @@ export default function ProductsPanel({ profile }) {
                               {taxed.length
                                 ? <>Taxed in <b className="text-paper">{taxed.join(', ')}</b>, at the customer's local rate, added automatically on quotes and invoices. Not taxed in other states.</>
                                 : <>Not taxed. {cat === 'saas' ? 'Software' : cat === 'payments' ? 'Card processing' : 'This'} is not taxed in the states we charge tax in.</>}
+                              {Object.entries(US_TAX_RULES).filter(([, st]) => st.registered).map(([code, st]) => {
+                                const nx = nextChange(code);
+                                if (!nx || !!nx.taxable[cat] === !!US_TAX_STATES[code].taxable[cat]) return null;
+                                return <span key={code} className="block mt-1 text-ember">From {new Date(nx.from + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}: {nx.taxable[cat] ? 'taxed' : 'not taxed'} in {st.name}. Invoices dated from then pick this up on their own.</span>;
+                              })}
                             </div>
                           </div>
                         );

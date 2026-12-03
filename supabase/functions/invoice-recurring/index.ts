@@ -11,6 +11,8 @@
 // Deployed --no-verify-jwt (cron has no JWT); uses the service role internally.
 
 import { syncServosPlans } from "../_shared/servosPlan.ts";
+import { lookupUsTax } from "../_shared/usTaxRate.ts";
+import { taxCategory, usLineTaxRate } from "../_shared/usTax.js";
 import { customerUrl } from "../_shared/customerUrl.ts";
 import { invoiceSeller } from "../_shared/region.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -78,14 +80,10 @@ serve(async (req) => {
     const results: any[] = [];
     for (const sched of (due || [])) {
       try {
-        const lines = Array.isArray(sched.lines) ? sched.lines : [];
-        const subtotal = lines.reduce((s: number, l: any) => s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0), 0);
-        const taxAmount = lines.reduce((s: number, l: any) =>
-          s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0) * (Number(l.tax_rate ?? sched.tax_rate) || 0) / 100, 0);
-        const total = subtotal + taxAmount;
-
+        let lines = Array.isArray(sched.lines) ? sched.lines : [];
         const currency = sched.currency || "GBP";
         const schedToday = currency === "USD" ? todayPacific : todayLondon;
+
         // The due query used the LATER calendar, which over-fetches by up to a
         // day for USD schedules (06:00 UTC is still yesterday evening on the
         // west coast). Each schedule only bills once its own region reaches
@@ -96,6 +94,27 @@ serve(async (req) => {
           continue;
         }
         const dueDate = addDaysIso(schedToday, Number(sched.due_days) || 14);
+
+        // US sales tax is rechecked on every bill (2 Dec 2026): the site's rate
+        // today and the state's rule in force on the invoice date, so a law
+        // change (California taxes software from 1 Jan 2027) or a new local rate
+        // reaches the next bill on its own. If the lookup fails, the lines keep
+        // the rate they were saved with and the result says so.
+        let taxNote: string | null = null;
+        if (currency === "USD" && sched.location_id && lines.length) {
+          const tax = await lookupUsTax(supabase, { location_id: sched.location_id });
+          if (tax.state && !(tax.registered && tax.rate_pct == null)) {
+            const ids = [...new Set(lines.map((l: any) => l.product_id).filter(Boolean))];
+            const { data: prods } = ids.length ? await supabase.from("products").select("id, category").in("id", ids) : { data: [] };
+            lines = lines.map((l: any) => ({ ...l, tax_rate: usLineTaxRate(tax, taxCategory(l, prods || []), schedToday) }));
+          } else if (tax.state) {
+            taxNote = `tax lookup failed, kept saved rates: ${tax.error || "no rate"}`;
+          }
+        }
+        const subtotal = lines.reduce((s: number, l: any) => s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0), 0);
+        const taxAmount = lines.reduce((s: number, l: any) =>
+          s + (Number(l.qty) || 1) * (Number(l.unit_price) || 0) * (Number(l.tax_rate ?? sched.tax_rate) || 0) / 100, 0);
+        const total = subtotal + taxAmount;
 
         const { data: inv, error: invErr } = await supabase.from("invoices").insert({
           company_id: sched.company_id, location_id: sched.location_id, contact_id: sched.contact_id,
@@ -140,7 +159,7 @@ serve(async (req) => {
           last_run_at: new Date().toISOString(),
         }).eq("id", sched.id);
 
-        results.push({ schedule: sched.id, invoice: inv.invoice_number, currency });
+        results.push({ schedule: sched.id, invoice: inv.invoice_number, currency, ...(taxNote ? { taxNote } : {}) });
       } catch (e) {
         results.push({ schedule: sched.id, error: (e as Error).message });
       }

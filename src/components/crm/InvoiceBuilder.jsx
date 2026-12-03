@@ -195,7 +195,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
   const locked = ['paid', 'void'].includes(inv.status);
   // The invoice's own currency drives every symbol, label and default below.
   const cur = inv.currency || 'GBP';
-  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products)) : defaultTaxRateFor(cur));
+  const lineTax = (line) => (cur === 'USD' && usTax && usTax.state ? usLineTaxRate(usTax, taxCategory(line, products), (inv.issue_date || undefined)) : defaultTaxRateFor(cur));
   const m = (v) => money(v, cur);
   const taxLbl = taxLabelFor(cur);
   // Changing currency re-bases the DEFAULT tax rates: lines still on the old
@@ -803,7 +803,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
               <span className={label + ' !mb-0'}>Line items</span>
               {cur === 'USD' && inv.location_id && (
                 <span className="text-[11px] text-muted">
-                  {usTax ? usTaxSentence(usTax) : 'Sales tax: looking up the site\'s rate…'}
+                  {usTax ? usTaxSentence(usTax, (inv.issue_date || undefined)) : 'Sales tax: looking up the site\'s rate…'}
                   {usTax?.state && !linesLocked && <button type="button" onClick={() => setLines((prev) => prev.map((l) => ({ ...l, tax_rate: lineTax(l) })))} className="ml-2 text-ember font-semibold hover:underline">Apply to all lines</button>}
                 </span>
               )}
