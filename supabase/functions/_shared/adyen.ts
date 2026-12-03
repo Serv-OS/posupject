@@ -201,6 +201,9 @@ export type LinkInput = {
   /** Save the card for later software invoices (see billingCards.ts). The
    *  customer agreed to this on our page before they were sent to Adyen. */
   storeCardFor?: string;     // the shopperReference to save it under
+  /** The link this one replaces (we expire it first). Part of the key, so
+   *  Adyen makes a NEW link instead of replaying the one we just expired. */
+  replaces?: string;
 };
 
 /**
@@ -257,7 +260,10 @@ export function linkIdempotencyKey(cfg: AdyenConfig, input: LinkInput): string {
   const statement = statementName(cfg.shopperStatement);
   // Five characters, not the words: Adyen stops a key at 64 characters and the
   // invoice id already takes most of them.
-  const key = !store && !statement ? base : `${base}-${shortHash(`${store || ""}|${statement}`)}`;
+  // Pressing Pay again (3 Dec 2026): we expire the old link, then the same key
+  // made Adyen hand back that expired link. The old link's id changes the key.
+  const extra = [store ? `${store || ""}|${statement}` : statement ? `|${statement}` : "", input.replaces ? `r:${input.replaces}` : ""].filter(Boolean).join("#");
+  const key = !extra ? base : `${base}-${shortHash(input.replaces ? extra : `${store || ""}|${statement}`)}`;
   if (key.length <= 64) return key;
   // Never over 64, whatever the reference: the reference becomes two hashes.
   const rest = key.slice(5 + String(input.reference).length);

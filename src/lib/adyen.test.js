@@ -294,6 +294,17 @@ describe('our own store, so the payer sees our name and the card is priced as a 
     expect(linkIdempotencyKey(cfg({ store: 'SERVOS-CRM' }), input())).toBe(withStore);   // steady
   });
 
+  it('makes a new key when it replaces an expired link, so Adyen never hands back the expired one', () => {
+    const c = cfg({ store: 'SERVOS-CRM', shopperStatement: 'ServOS' });
+    const first = linkIdempotencyKey(c, input({ storeCardFor: 'x' }));
+    const again = linkIdempotencyKey(c, input({ storeCardFor: 'x', replaces: 'PL6AC55CCA214BB30220C6205' }));
+    const third = linkIdempotencyKey(c, input({ storeCardFor: 'x', replaces: 'PLOTHERLINK000000000000' }));
+    expect(new Set([first, again, third]).size).toBe(3);
+    expect(again.length).toBeLessThanOrEqual(64);
+    expect(linkIdempotencyKey(cfg(), input({ replaces: 'PL1' }))).not.toBe(linkIdempotencyKey(cfg(), input()));
+    expect(linkIdempotencyKey(c, input())).toBe(linkIdempotencyKey(c, input()));   // a plain retry keeps its key
+  });
+
   it('leaves the key alone for a currency the store is not for', () => {
     const c = cfg({ store: 'SERVOS-CRM', storeCurrencies: ['GBP'] });
     expect(linkIdempotencyKey(c, input({ currency: 'USD' }))).toBe(`link-${INVREF}-342348-USD`);

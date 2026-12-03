@@ -85,6 +85,7 @@ serve(async (req) => {
         shopperLocale: (quote.currency || "GBP").toUpperCase() === "USD" ? "en-US" : "en-GB",
         returnUrl: `${base}/q/${token}?from=adyen`,
         expiresInDays: 30,
+        replaces: invoice.adyen_link_id || undefined,
         metadata: { quote_id: String(quote.id), quote_number: String(quote.quote_number) },
         // Saved under the same owner the software invoices will carry, so
         // the webhook and the monthly charge find it (billingCards.ts).

@@ -61,6 +61,7 @@ serve(async (req) => {
         shopperLocale: (inv.currency || "GBP").toUpperCase() === "USD" ? "en-US" : "en-GB",
         returnUrl: `${base}/i/${token}?from=adyen`,
         expiresInDays: 30,
+        replaces: inv.adyen_link_id || undefined,
         metadata: { invoice_number: String(inv.invoice_number) },
         storeCardFor: savesCard ? shopperReferenceFor(inv.company_id, inv.location_id) : undefined,
       });
