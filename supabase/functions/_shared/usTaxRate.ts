@@ -3,12 +3,24 @@
 // from the state's own free lookup (CDTFA GetRateByAddress). Other states return
 // no rate: we only charge where we are registered (_shared/usTax.js).
 // Used by the us-tax-rate function (screens) and invoice-recurring (monthly bills).
-import { stateFromZip, US_TAX_RULES } from "./usTax.js";
+import { stateFromZip, US_TAX_RULES, entryFromRows } from "./usTax.js";
+
+/** The state's live entry from Settings > US sales tax (database), or null when the table is not there yet. */
+export async function loadTaxEntry(supabase: any, state: string) {
+  try {
+    const [s, r] = await Promise.all([
+      supabase.from("us_tax_states").select("*").eq("state", state).maybeSingle(),
+      supabase.from("us_tax_rules").select("*").eq("state", state),
+    ]);
+    if (s.error || r.error || !s.data) return null;
+    return entryFromRows(s.data, r.data || []);
+  } catch { return null; }
+}
 
 export type UsTax = {
   state: string | null; registered?: boolean; rate_pct: number | null;
   jurisdiction?: string; county?: string; confidence?: string | null;
-  checked_two?: boolean; source?: string; error?: string;
+  checked_two?: boolean; source?: string; error?: string; table?: any;
 };
 
 export async function lookupUsTax(
@@ -25,7 +37,14 @@ export async function lookupUsTax(
   if (!zip) zip = (String(address || "").match(/\b(\d{5})(?:-\d{4})?\b(?!.*\b\d{5}\b)/) || [])[1] || "";
   const state = stateFromZip(zip);
   if (!state) return { state: null, rate_pct: null };
-  if (!(US_TAX_RULES as any)[state]?.registered) return { state, registered: false, rate_pct: 0 };
+  const table = await loadTaxEntry(supabase, state);
+  const registered = table ? table.registered : !!(US_TAX_RULES as any)[state]?.registered;
+  if (!registered) return { state, registered: false, rate_pct: 0, ...(table ? { table } : {}) };
+  const res = await rateFor(state, address, city, zip);
+  return table ? { ...res, table } : res;
+}
+
+async function rateFor(state: string, address: any, city: any, zip: any): Promise<UsTax> {
 
   if (state === "CA") {
     // The street line only: strip the city, state and ZIP if they were typed into it.

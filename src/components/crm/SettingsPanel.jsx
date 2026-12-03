@@ -3,6 +3,7 @@ import ChatSitesCard from './ChatSitesCard.jsx';
 import { supabase } from '../../lib/supabase';
 import { TEAM_OPTIONS, TEAM_LABELS } from '../UsersPanel.jsx';
 import AiSettingsCard from './AiSettingsCard.jsx';
+import UsTaxCard from './UsTaxCard.jsx';
 import BrandingCard from './BrandingCard.jsx';
 import { clearRegionCache, toE164 } from '../../lib/region';
 
@@ -256,6 +257,9 @@ export default function SettingsPanel({ profile }) {
 
           {/* AI Assistant (Claude) */}
           <AiSettingsCard profile={profile} />
+
+          {/* US sales tax, state by state (3 Dec 2026) */}
+          <UsTaxCard profile={profile} />
 
           {/* Payments (Stripe) */}
           <div className="glass-card rounded-2xl overflow-hidden">

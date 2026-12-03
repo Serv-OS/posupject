@@ -30,20 +30,46 @@ export const US_TAX_RULES = {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-/** The rule in force in a state on a date ('YYYY-MM-DD'), or null. */
-export function ruleOn(state, date) {
-  const st = US_TAX_RULES[state];
-  if (!st) return null;
+// Since 0.67.0 the live table is in the database (us_tax_states + us_tax_rules,
+// edited on Settings > US sales tax). lookupUsTax attaches the site's state as
+// `tax.table`; everything below uses that when it is there, else the built in
+// rules above (so nothing breaks before the table exists).
+function entryFor(state, tax) {
+  if (tax?.table && tax.table.state === state) return tax.table;
+  return US_TAX_RULES[state] || null;
+}
+/** The rule in force on a date from a list of dated rules (newest first). */
+export function pickRule(rules, date) {
   const d = String(date || todayIso()).slice(0, 10);
-  return st.rules.find((r) => r.from <= d) || null;
+  return (rules || []).find((r) => r.from <= d) || null;
+}
+/** The next dated rule after a date, or null. */
+export function pickNext(rules, date) {
+  const d = String(date || todayIso()).slice(0, 10);
+  return [...(rules || [])].reverse().find((r) => r.from > d) || null;
+}
+
+/** The rule in force in a state on a date ('YYYY-MM-DD'), or null. */
+export function ruleOn(state, date, tax) {
+  return pickRule(entryFor(state, tax)?.rules, date);
 }
 
 /** The next dated change after a date, or null (for "changes on ..." notes). */
-export function nextChange(state, date) {
-  const st = US_TAX_RULES[state];
-  if (!st) return null;
-  const d = String(date || todayIso()).slice(0, 10);
-  return [...st.rules].reverse().find((r) => r.from > d) || null;
+export function nextChange(state, date, tax) {
+  return pickNext(entryFor(state, tax)?.rules, date);
+}
+
+/** Database rows -> one state entry { state, name, registered, rules } (rules newest first). */
+export function entryFromRows(stateRow, ruleRows) {
+  if (!stateRow) return null;
+  const rules = (ruleRows || []).filter((r) => r.state === stateRow.state).map((r) => ({
+    from: String(r.from_date).slice(0, 10),
+    taxable: { hardware: !!r.hardware, saas: !!r.saas, services: !!r.services, payments: !!r.payments },
+    share: r.saas_share != null ? { saas: Number(r.saas_share) } : undefined,
+    rate: r.saas_rate_pct != null ? { saas: Number(r.saas_rate_pct) } : undefined,
+    source: r.source || '', note: r.note || '', checked: r.checked_on || null,
+  })).sort((a, b) => (a.from < b.from ? 1 : -1));
+  return { state: stateRow.state, name: stateRow.name, registered: !!stateRow.registered, rules };
 }
 
 /** Back compatible view: each state with the rule in force today. */
@@ -84,10 +110,14 @@ export function taxCategory(line, products = []) {
 
 /** The sales tax % for one line of a USD document on a date. tax = { state, rate_pct } from us-tax-rate. */
 export function usLineTaxRate(tax, category, date) {
-  const st = US_TAX_RULES[tax?.state];
+  const st = entryFor(tax?.state, tax);
   if (!st || !st.registered) return 0;
-  const rule = ruleOn(tax.state, date);
-  return rule?.taxable[category] ? Number(tax.rate_pct) || 0 : 0;
+  const rule = pickRule(st.rules, date);
+  if (!rule?.taxable[category]) return 0;
+  // Some states tax software differently: a part of the price (Texas 80%) or its own rate (Connecticut 1%).
+  const base = rule.rate?.[category] != null ? Number(rule.rate[category]) : Number(tax.rate_pct) || 0;
+  const share = rule.share?.[category] != null ? Number(rule.share[category]) : 1;
+  return Math.round(base * share * 1000) / 1000;
 }
 
 const LABEL = { hardware: 'hardware', saas: 'software', services: 'set up', payments: 'card processing' };
@@ -97,15 +127,15 @@ const list = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', '
 export function usTaxSentence(tax, date) {
   if (!tax) return '';
   if (!tax.state) return 'Sales tax: add a US ZIP code to the site so the tax can be worked out.';
-  const st = US_TAX_RULES[tax.state];
-  if (!st?.registered) return `Sales tax: none. We are not registered in ${tax.state}.`;
+  const st = entryFor(tax.state, tax);
+  if (!st?.registered) return `Sales tax: none. We are not registered in ${st?.name || tax.state}.`;
   if (tax.rate_pct == null) return `Sales tax: the ${st.name} rate could not be looked up. ${tax.error || ''}`.trim();
-  const rule = ruleOn(tax.state, date);
+  const rule = pickRule(st.rules, date);
   const yes = TAX_CATEGORIES.filter((c) => rule?.taxable[c]).map((c) => LABEL[c]);
   const no = TAX_CATEGORIES.filter((c) => !rule?.taxable[c]).map((c) => LABEL[c]);
   let out = `Sales tax: ${tax.rate_pct}% (${tax.jurisdiction || st.name}) on ${list(yes) || 'nothing'}.`;
   if (no.length) out += ` ${list(no).replace(/^./, (c) => c.toUpperCase())} ${no.length > 1 ? 'are' : 'is'} not taxed in ${st.name}.`;
-  const next = nextChange(tax.state, date);
+  const next = pickNext(st.rules, date);
   if (next) {
     const added = TAX_CATEGORIES.filter((c) => next.taxable[c] && !rule?.taxable[c]).map((c) => LABEL[c]);
     if (added.length) out += ` From ${new Date(next.from + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${list(added)} ${added.length > 1 ? 'are' : 'is'} taxed too.`;

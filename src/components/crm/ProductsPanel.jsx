@@ -1,4 +1,5 @@
-import { US_TAX_STATES, US_TAX_RULES, nextChange, taxCategory } from '../../lib/usTax';
+import { pickRule, pickNext, taxCategory } from '../../lib/usTax';
+import { useUsTaxTable } from '../../lib/useUsTaxTable';
 import { useEffect, useState } from 'react';
 import { INV_CATEGORIES } from '../../lib/inventoryOps';
 import { supabase } from '../../lib/supabase';
@@ -38,6 +39,7 @@ const REGIONS = [{ ccy: 'GBP', label: 'UK parts' }, { ccy: 'USD', label: 'US par
 
 export default function ProductsPanel({ profile }) {
   const [products, setProducts] = useState([]);
+  const [usTaxTable] = useUsTaxTable();
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(null);
   const [q, setQ] = useState('');
@@ -349,7 +351,8 @@ export default function ProductsPanel({ profile }) {
                       {r.ccy === 'USD' && (() => {
                         // Sales tax is added on the quote or invoice from the customer's state (1 Dec 2026).
                         const cat = taxCategory({ category: draft.category, name: draft.name });
-                        const taxed = Object.entries(US_TAX_STATES).filter(([, st]) => st.registered && st.taxable[cat]).map(([, st]) => st.name);
+                        const regd = Object.values(usTaxTable?.entries || {}).filter((st) => st.registered);
+                        const taxed = regd.filter((st) => pickRule(st.rules)?.taxable[cat]).map((st) => st.name);
                         return (
                           <div>
                             <label className={label}>Sales tax</label>
@@ -357,10 +360,10 @@ export default function ProductsPanel({ profile }) {
                               {taxed.length
                                 ? <>Taxed in <b className="text-paper">{taxed.join(', ')}</b>, at the customer's local rate, added automatically on quotes and invoices. Not taxed in other states.</>
                                 : <>Not taxed. {cat === 'saas' ? 'Software' : cat === 'payments' ? 'Card processing' : 'This'} is not taxed in the states we charge tax in.</>}
-                              {Object.entries(US_TAX_RULES).filter(([, st]) => st.registered).map(([code, st]) => {
-                                const nx = nextChange(code);
-                                if (!nx || !!nx.taxable[cat] === !!US_TAX_STATES[code].taxable[cat]) return null;
-                                return <span key={code} className="block mt-1 text-ember">From {new Date(nx.from + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}: {nx.taxable[cat] ? 'taxed' : 'not taxed'} in {st.name}. Invoices dated from then pick this up on their own.</span>;
+                              {regd.map((st) => {
+                                const nx = pickNext(st.rules);
+                                if (!nx || !!nx.taxable[cat] === !!pickRule(st.rules)?.taxable[cat]) return null;
+                                return <span key={st.state} className="block mt-1 text-ember">From {new Date(nx.from + 'T00:00:00').toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}: {nx.taxable[cat] ? 'taxed' : 'not taxed'} in {st.name}. Invoices dated from then pick this up on their own.</span>;
                               })}
                             </div>
                           </div>

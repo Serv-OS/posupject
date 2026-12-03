@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stateFromZip, taxCategory, usLineTaxRate, usTaxSentence, ruleOn, nextChange } from './usTax';
+import { entryFromRows, stateFromZip, taxCategory, usLineTaxRate, usTaxSentence, ruleOn, nextChange } from './usTax';
 describe('US sales tax', () => {
   it('ZIP to state', () => {
     expect(stateFromZip('94066')).toBe('CA');
@@ -35,5 +35,17 @@ describe('US sales tax', () => {
     expect(usTaxSentence(sb, '2026-12-10')).toMatch(/9.875% \(SAN BRUNO\) on hardware\./);
     expect(usTaxSentence(sb, '2026-12-10')).toMatch(/From January 1, 2027, software is taxed too/);
     expect(usTaxSentence(sb, '2027-01-05')).toMatch(/on hardware and software\. Set up and card processing are not taxed/);
+  });
+  it('live table from the database wins, with Texas 80% and Connecticut 1%', () => {
+    const tx = entryFromRows({ state: 'TX', name: 'Texas', registered: true },
+      [{ state: 'TX', from_date: '1900-01-01', hardware: true, saas: true, services: false, payments: false, saas_share: 0.8 }]);
+    expect(usLineTaxRate({ state: 'TX', rate_pct: 8.25, table: tx }, 'saas', '2026-12-03')).toBe(6.6);
+    expect(usLineTaxRate({ state: 'TX', rate_pct: 8.25, table: tx }, 'hardware', '2026-12-03')).toBe(8.25);
+    const ct = entryFromRows({ state: 'CT', name: 'Connecticut', registered: true },
+      [{ state: 'CT', from_date: '1900-01-01', hardware: true, saas: true, services: true, payments: false, saas_rate_pct: 1 }]);
+    expect(usLineTaxRate({ state: 'CT', rate_pct: 6.35, table: ct }, 'saas')).toBe(1);
+    const caOff = entryFromRows({ state: 'CA', name: 'California', registered: false }, []);
+    expect(usLineTaxRate({ state: 'CA', rate_pct: 9.875, table: caOff }, 'hardware')).toBe(0);
+    expect(usTaxSentence({ state: 'TX', rate_pct: 0, table: entryFromRows({ state: 'TX', name: 'Texas', registered: false }, []) })).toBe('Sales tax: none. We are not registered in Texas.');
   });
 });
