@@ -28,7 +28,8 @@ serve(async (req) => {
     if (!inv || inv.status === "void") return json({ error: "Invoice not found" }, 404);
     if (inv.status === "paid") return json({ error: "This invoice is already paid." }, 400);
 
-    const adyen = adyenConfig();
+    // The account for the invoice's currency: US dollars go to the US Adyen account once it is set.
+    const adyen = adyenConfig(inv.currency || "GBP");
     const { data: conn } = await supabase.from("stripe_connection").select("secret_key").eq("id", 1).maybeSingle();
     if (!adyen && !conn?.secret_key) return json({ error: "Payments are not configured." }, 400);
     const stripe = conn?.secret_key ? new Stripe(conn.secret_key, { apiVersion: "2023-10-16" }) : (null as unknown as Stripe);

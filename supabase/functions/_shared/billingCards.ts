@@ -11,7 +11,7 @@
 // card saved with no location pays the company's invoices that have no
 // location card of their own.
 
-import { listStoredCards, deleteStoredCard, type AdyenConfig } from "./adyen.ts";
+import { listStoredCards, deleteStoredCard, usAccountFromEnv, type AdyenConfig } from "./adyen.ts";
 
 export const MAX_ATTEMPTS = 3;
 
@@ -23,15 +23,31 @@ export const MAX_ATTEMPTS = 3;
  * saved on the old account would be stuck there.
  */
 const env = (k: string) => (typeof Deno !== "undefined" ? (Deno.env.get(k) || "") : "");
-/** Pass the currency where it is known: only ADYEN_CARDS_CURRENCIES (default
- *  GBP) save cards, because the US Adyen account is not connected yet and a
- *  card saved on the UK account could never be charged from the US one. */
-export const cardsOn = (currency?: string | null) => {
-  if (env("ADYEN_CARDS_ON").toLowerCase() !== "true") return false;
+/**
+ * Pass the currency where it is known. A card saved on one Adyen account can
+ * only be charged from that account, so (3 Dec 2026, two accounts):
+ *   USD saves cards only once the US account is set (ADYEN_US_API_KEY and
+ *       ADYEN_US_MERCHANT_ACCOUNT): then it is on, with nothing else to set.
+ *   Other currencies follow ADYEN_CARDS_CURRENCIES (default GBP), on the UK account.
+ */
+export function cardsOnFrom(get: (k: string) => string | undefined | null, currency?: string | null): boolean {
+  if (String(get("ADYEN_CARDS_ON") || "").toLowerCase() !== "true") return false;
   if (!currency) return true;
-  const allowed = (env("ADYEN_CARDS_CURRENCIES") || "GBP").toUpperCase().split(/[\s,]+/).filter(Boolean);
-  return allowed.includes(String(currency).toUpperCase());
-};
+  const cur = String(currency).toUpperCase();
+  if (cur === "USD") return !!usAccountFromEnv(get);
+  const allowed = String(get("ADYEN_CARDS_CURRENCIES") || "GBP").toUpperCase().split(/[\s,]+/).filter(Boolean);
+  return allowed.includes(cur);
+}
+export const cardsOn = (currency?: string | null) => cardsOnFrom(env, currency);
+
+/** The currency a company is billed in (its schedule, else its latest invoice, else GBP): it says which Adyen account holds its card. */
+export async function companyCurrency(supabase: any, companyId: string): Promise<string> {
+  const [{ data: rec }, { data: inv }] = await Promise.all([
+    supabase.from("recurring_invoices").select("currency").eq("company_id", companyId).limit(1),
+    supabase.from("invoices").select("currency").eq("company_id", companyId).order("created_at", { ascending: false }).limit(1),
+  ]);
+  return String(rec?.[0]?.currency || inv?.[0]?.currency || "GBP").toUpperCase();
+}
 
 /** Adyen's id for whoever owns the card: the location, else the company. */
 export const shopperReferenceFor = (companyId: string, locationId?: string | null) =>

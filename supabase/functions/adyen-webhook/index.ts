@@ -17,12 +17,15 @@
 // Secrets: ADYEN_HMAC_KEY (+ ADYEN_HMAC_KEY_PREV while rotating),
 //          ADYEN_WEBHOOK_USER / ADYEN_WEBHOOK_PASSWORD,
 //          ADYEN_ENV, ADYEN_MERCHANT_ACCOUNT.
+// Two accounts (3 Dec 2026): the US account's notifications come to this same
+// url. They are checked with ADYEN_US_HMAC_KEY (+ _PREV), may use their own
+// ADYEN_US_WEBHOOK_USER / _PASSWORD, and must name ADYEN_US_MERCHANT_ACCOUNT.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyItem, decide, isTrue, sameString } from "../_shared/adyenWebhook.ts";
 import { recordInvoicePayment, logPayment } from "../_shared/invoicePayment.ts";
-import { adyenConfig } from "../_shared/adyen.ts";
+import { adyenConfig, adyenAccounts, adyenConfigForMerchant } from "../_shared/adyen.ts";
 import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware, cardLabel } from "../_shared/billingCards.ts";
 
 const accepted = () => new Response("[accepted]", { status: 200, headers: { "Content-Type": "text/plain" } });
@@ -33,13 +36,20 @@ serve(async (req) => {
 
   // Basic auth fails CLOSED. Half a credential (one secret set, the other
   // blank) used to skip the check entirely and leave the public url open.
-  const user = Deno.env.get("ADYEN_WEBHOOK_USER") || "";
-  const pass = Deno.env.get("ADYEN_WEBHOOK_PASSWORD") || "";
-  if ((user === "") !== (pass === "")) {
-    console.error("adyen-webhook: only one half of the basic auth credential is set");
-    return retry("webhook auth is misconfigured");
+  // One credential per account (UK, then US). The US one may be left unset to
+  // share the UK one. Any credential that is set must match; none set = open.
+  const creds: string[] = [];
+  for (const pre of ["ADYEN_", "ADYEN_US_"]) {
+    const user = Deno.env.get(`${pre}WEBHOOK_USER`) || "";
+    const pass = Deno.env.get(`${pre}WEBHOOK_PASSWORD`) || "";
+    if ((user === "") !== (pass === "")) {
+      console.error(`adyen-webhook: only one half of the ${pre}WEBHOOK basic auth credential is set`);
+      return retry("webhook auth is misconfigured");
+    }
+    if (user) creds.push("Basic " + btoa(`${user}:${pass}`));
   }
-  if (user && pass && !sameString(req.headers.get("authorization") || "", "Basic " + btoa(`${user}:${pass}`))) {
+  const auth = req.headers.get("authorization") || "";
+  if (creds.length && !creds.some((c) => sameString(auth, c))) {
     return new Response("unauthorized", { status: 401 });
   }
 
@@ -48,9 +58,10 @@ serve(async (req) => {
 
   // `live` is the STRING "true"/"false": Boolean("false") is true.
   const live = isTrue(body?.live);
-  const env = (Deno.env.get("ADYEN_ENV") || "test").toLowerCase();
-  const ourMerchant = Deno.env.get("ADYEN_MERCHANT_ACCOUNT") || "";
-  const keys = [Deno.env.get("ADYEN_HMAC_KEY"), Deno.env.get("ADYEN_HMAC_KEY_PREV")].filter(Boolean) as string[];
+  const defaultEnv = (Deno.env.get("ADYEN_ENV") || "test").toLowerCase();
+  const accounts = adyenAccounts();
+  const keys = ["ADYEN_HMAC_KEY", "ADYEN_HMAC_KEY_PREV", "ADYEN_US_HMAC_KEY", "ADYEN_US_HMAC_KEY_PREV"]
+    .map((k) => Deno.env.get(k)).filter(Boolean) as string[];
 
   // A live notification with no key configured is OUR gap, not a forgery. 503
   // keeps Adyen retrying so the payment lands once the secret is set; a 401
@@ -79,13 +90,16 @@ serve(async (req) => {
     // The notification has to be from the account we are actually watching,
     // in the environment we are actually in: a test notification must never
     // mark a live invoice paid.
+    // Which of our accounts sent it. None configured at all = no merchant check (as before).
+    const account = adyenConfigForMerchant(item?.merchantAccountCode);
+    const env = account?.env || defaultEnv;
     if (live !== (env === "live")) {
       console.error(`adyen-webhook: ${live ? "live" : "test"} notification while ADYEN_ENV is ${env}; ignored`);
       await mark(supabase, item, live, "wrong_environment", { ignored: true });
       continue;
     }
-    if (ourMerchant && String(item?.merchantAccountCode || "") !== ourMerchant) {
-      console.error(`adyen-webhook: notification for ${item?.merchantAccountCode}, not ${ourMerchant}; ignored`);
+    if (accounts.length && !account) {
+      console.error(`adyen-webhook: notification for ${item?.merchantAccountCode}, not ${accounts.map((a) => a.merchantAccount).join(" or ")}; ignored`);
       await mark(supabase, item, live, "wrong_merchant", { ignored: true });
       continue;
     }
@@ -237,7 +251,8 @@ async function saveSetupCard(supabase: any, item: any, requestId: string): Promi
   const { data: reqRow } = await supabase.from("card_setup_requests").select("*").eq("id", requestId).maybeSingle();
   if (!reqRow) return { ignored: "no such card set up request" };
   if (reqRow.status === "cancelled") return { ignored: "card set up request was cancelled" };
-  const cfg = adyenConfig();
+  // The card was saved on the account that sent this notification.
+  const cfg = adyenConfigForMerchant(item?.merchantAccountCode) || adyenConfig(reqRow.currency || "GBP");
   if (!cfg) throw new Error("Adyen is not configured");
   const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
   const card = await saveCardFromAdyen(supabase, cfg, {
@@ -280,7 +295,8 @@ async function cardOnTimeline(supabase: any, reqRow: any, card: any) {
 async function saveRecurringInvoiceCard(supabase: any, inv: any, item: any) {
   if (!inv?.recurring_id || !inv.company_id) return;
   try {
-    const cfg = adyenConfig();
+    // The card was saved on the account that sent this notification.
+    const cfg = adyenConfigForMerchant(item?.merchantAccountCode) || adyenConfig(inv.currency || "GBP");
     if (!cfg) return;
     const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
     const card = await saveCardFromAdyen(supabase, cfg, {
@@ -303,7 +319,8 @@ async function saveQuoteCard(supabase: any, inv: any, item: any) {
   if (!inv?.quote_id || inv.recurring_id || !inv.company_id) return;
   try {
     if (!(await quoteHasSoftware(supabase, inv.quote_id))) return;
-    const cfg = adyenConfig();
+    // The card was saved on the account that sent this notification.
+    const cfg = adyenConfigForMerchant(item?.merchantAccountCode) || adyenConfig(inv.currency || "GBP");
     if (!cfg) return;
     const { data: seller } = await supabase.from("support_settings").select("business_name").eq("id", 1).maybeSingle();
     const card = await saveCardFromAdyen(supabase, cfg, {

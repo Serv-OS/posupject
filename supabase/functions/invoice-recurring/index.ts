@@ -206,10 +206,10 @@ serve(async (req) => {
           const appUrl = customerUrl();
           // A saved card that will pay this: the email says so (the charge
           // pass below takes it straight after the invoice is sent).
-          const autopayCard = sched.autopay && cardsOn(inv.currency || "GBP") && adyenConfig() ? await cardForInvoice(supabase, inv) : null;
+          const autopayCard = sched.autopay && cardsOn(inv.currency || "GBP") && adyenConfig(inv.currency || "GBP") ? await cardForInvoice(supabase, inv) : null;
           const { subject, html } = invoiceEmailHtml(inv, seller || {}, `${appUrl}/i/${inv.public_token}`,
             { autopayCard: autopayCard ? cardLabel(autopayCard) : undefined,
-              savesCard: !autopayCard && !!sched.autopay && cardsOn(inv.currency || "GBP") && !!adyenConfig() && !!inv.company_id });
+              savesCard: !autopayCard && !!sched.autopay && cardsOn(inv.currency || "GBP") && !!adyenConfig(inv.currency || "GBP") && !!inv.company_id });
 
           // Bill-to parties for the PDF (contact is the customer; company/location shown when linked).
           const [{ data: contact }, { data: company }, { data: location }] = await Promise.all([
@@ -273,8 +273,7 @@ const CHARGES_PER_RUN = 10;
 
 async function chargePass(supabase: any, todayLondon: string, todayPacific: string) {
   const out: any[] = [];
-  const cfg = adyenConfig();
-  if (!cfg || !cardsOn()) return out;
+  if (!adyenConfig() || !cardsOn()) return out;
   const latest = todayLondon > todayPacific ? todayLondon : todayPacific;
   // A run that died between claiming and hearing back from Adyen leaves
   // "charging". After an hour it is picked up again with the SAME attempt
@@ -321,6 +320,9 @@ async function chargePass(supabase: any, todayLondon: string, todayPacific: stri
 
       let res: any = null, failure = "";
       try {
+        // The card lives on the account for this currency (UK or US), so it is charged from there.
+        const cfg = adyenConfig(inv.currency || "GBP");
+        if (!cfg || !cardsOn(inv.currency || "GBP")) throw new Error(`card payments are not set up for ${inv.currency || "GBP"}`);
         res = await chargeStoredCard(cfg, {
           storedPaymentMethodId: card.stored_payment_method_id,
           shopperReference: card.shopper_reference,

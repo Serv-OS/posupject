@@ -67,7 +67,8 @@ serve(async (req) => {
     if (action === "start") {
       if (reqRow.status === "done") return json({ error: "Your card is already saved." }, 400);
       if (agree !== true) return json({ error: "Please tick the box to agree first." }, 400);
-      const cfg = adyenConfig();
+      // Saved on the account that will charge it: the one for this currency.
+      const cfg = adyenConfig(reqRow.currency || "GBP");
       if (!cfg) return json({ error: "Card payments are not set up yet." }, 503);
       let email: string | undefined;
       if (reqRow.contact_id) {
