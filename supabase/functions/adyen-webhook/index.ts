@@ -27,6 +27,7 @@ import { verifyItem, decide, isTrue, sameString } from "../_shared/adyenWebhook.
 import { recordInvoicePayment, logPayment } from "../_shared/invoicePayment.ts";
 import { adyenConfig, adyenAccounts, adyenConfigForMerchant } from "../_shared/adyen.ts";
 import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware, cardLabel } from "../_shared/billingCards.ts";
+import { finishSignupForInvoice } from "../_shared/signupFinish.ts";
 
 const accepted = () => new Response("[accepted]", { status: 200, headers: { "Content-Type": "text/plain" } });
 const retry = (why: string, status = 503) => new Response(why, { status });
@@ -167,6 +168,14 @@ serve(async (req) => {
       if (r.recorded) await stampQuote(supabase, inv, r);
       if (r.recorded) await saveQuoteCard(supabase, inv, item);
       if (r.recorded) await saveRecurringInvoiceCard(supabase, inv, item);
+      // A website sign up paid: set up ServOS, monthly billing and the onboarding packs. In the
+      // background, after the answer: Adyen waits only 10 seconds, the money is already recorded,
+      // and the thank you page's status check carries on anything this run does not finish.
+      if (r.recorded && inv.quote_id && String(r.status) === "paid") {
+        const job = finishSignupForInvoice(supabase, inv.id);
+        const rt = (globalThis as any).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(job); else await job;
+      }
     } catch (e) {
       // Leave the claim unfinished so the retry picks it up, and never ack.
       console.error(`adyen-webhook: recording ${psp} failed: ${(e as Error).message}`);

@@ -98,6 +98,21 @@ export default function ProductsPanel({ profile }) {
   // What the cost fields and margins show: typed for a product, summed for a bundle.
   const eff = draftCost ? { ...draft, cost_price: draftCost.GBP.total ?? '', cost_price_usd: draftCost.USD.total ?? '' } : draft;
 
+  // The photo the website sign up shows (product-images bucket, CRM migration 144).
+  const uploadPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) { alert('Choose a PNG, JPG or WebP photo.'); return; }
+    if (file.size > 5 * 1024 * 1024) { alert('That photo is over 5 MB. Choose a smaller one.'); return; }
+    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+    const path = `${editing === 'new' ? 'new' : editing}-${Date.now()}.${ext}`;
+    const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true, contentType: file.type });
+    if (error) { alert('Upload failed: ' + error.message); return; }
+    const { data } = supabase.storage.from('product-images').getPublicUrl(path);
+    setDraft((d) => ({ ...d, image_url: data.publicUrl }));
+  };
+
   const save = async () => {
     if (!draft.name.trim()) { alert('Name is required.'); return; }
     const payload = {
@@ -116,6 +131,9 @@ export default function ProductsPanel({ profile }) {
       track_inventory: !!draft.track_inventory, inv_category: draft.inv_category || null,
       default_threshold: draft.default_threshold === '' || draft.default_threshold == null ? null : parseInt(draft.default_threshold),
       supplier_id: draft.supplier_id || null,
+      // The website sign up photo. Sent only once the product has the column (CRM migration 144),
+      // so saving never fails before that is run.
+      ...(draft.image_url !== undefined ? { image_url: draft.image_url || null } : {}),
     };
     const { data: saved, error } = editing === 'new'
       ? await supabase.from('products').insert(payload).select('id').single()
@@ -322,6 +340,22 @@ export default function ProductsPanel({ profile }) {
                     <input type="checkbox" checked={draft.sold_separately !== false} onChange={e => setDraft({ ...draft, sold_separately: e.target.checked })} className="accent-ember mt-0.5" />
                     <span>Sold on its own <span className="text-[11px] text-dim">(untick for a part, e.g. a Sunmi screen that only goes into bundles: it stays in stock and bundles but is not offered on quotes or invoices)</span></span>
                   </label>
+                  <div className="col-span-2 sm:col-span-4 flex items-center gap-3">
+                    {draft.image_url
+                      ? <img src={draft.image_url} alt="" className="w-16 h-16 rounded-xl object-contain bg-white border border-bdr" />
+                      : <div className="w-16 h-16 rounded-xl border border-dashed border-bdr flex items-center justify-center text-[11px] text-dim">No photo</div>}
+                    <div className="space-y-1">
+                      <div className="text-sm text-paper font-semibold">Photo <span className="text-[11px] text-dim font-normal">(shown on the website sign up)</span></div>
+                      <div className="flex gap-2">
+                        <label className="px-3 py-1 text-xs border border-bdr rounded-lg cursor-pointer text-paper">
+                          {draft.image_url ? 'Change photo' : 'Upload photo'}
+                          <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={uploadPhoto} />
+                        </label>
+                        {draft.image_url && <button type="button" onClick={() => setDraft({ ...draft, image_url: null })} className="px-3 py-1 text-xs border border-bdr rounded-lg text-muted">Remove</button>}
+                      </div>
+                      <div className="text-[11px] text-dim">PNG, JPG or WebP, up to 5 MB. A square photo on white looks best. Press Save to keep it.</div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
