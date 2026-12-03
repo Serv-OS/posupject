@@ -85,3 +85,7 @@ verify_jwt = false
 
 [functions.servos-billing]
 verify_jwt = false
+
+# Website sign up (stage 3): public, the spam check and limits are inside.
+[functions.website-signup]
+verify_jwt = false
