@@ -16,8 +16,8 @@
 
 export const PLAN_KEYS = ['plan_start', 'plan_grow', 'plan_scale'];
 export const SETUP_KEYS = ['setup_self', 'setup_guided', 'setup_full'];
-/** Devices each plan allows. Start's limit is Peter's call (3 in the sign up, 2 in the old ServOS list). */
-export const PLAN_DEVICES = { plan_start: 3, plan_grow: 5, plan_scale: 10 };
+/** Devices each plan allows. Peter, 3 Dec 2026: Start 3, Grow 5, Scale 20. */
+export const PLAN_DEVICES = { plan_start: 3, plan_grow: 5, plan_scale: 20 };
 /** The ServOS plan id each key maps to (payments-admin SAAS_CATALOGS). */
 export const SERVOS_PLAN = { plan_start: 'starter', plan_grow: 'growth', plan_scale: 'scale' };
 export const MAX_SITES = 20;
