@@ -221,16 +221,19 @@ serve(async (req) => {
     // Build TwiML response. Downstream callbacks can't see To, so carry the
     // region with them — their voicemail wording must match this line's.
     const FN = `${Deno.env.get("SUPABASE_URL")}/functions/v1`;
-    const regionParam = region ? `&region=${region.code}` : "";
+    // "&amp;", not "&": these go inside XML attributes, and a bare & made
+    // Twilio refuse the whole reply ("an application error has occurred") on
+    // every call to a line with a region set (US line, 3 Dec 2026).
+    const regionParam = region ? `&amp;region=${region.code}` : "";
     let twiml = '<?xml version="1.0" encoding="UTF-8"?><Response>';
 
     if (open && onlineAgents && onlineAgents.length > 0) {
       // Ring online agents; record the call; on no-answer fall through to voicemail
-      twiml += `<Say voice="${voice}">${greeting}</Say>`;
+      twiml += `<Say voice="${xmlEscape(voice)}">${greeting}</Say>`;
       twiml += `<Dial timeout="25" record="record-from-answer"`;
       twiml += ` recordingStatusCallback="${FN}/twilio-recording" recordingStatusCallbackEvent="completed"`;
       twiml += ` action="${FN}/twilio-voice-status?ticket=${ticketId || ""}${regionParam}"`;
-      twiml += ` callerId="${to}">`;
+      twiml += ` callerId="${xmlEscape(to)}">`;
 
       for (const agent of onlineAgents.slice(0, 5)) {
         // Ring up to 3 agents simultaneously
@@ -251,11 +254,11 @@ serve(async (req) => {
       twiml += `</Dial>`;
     } else {
       // No agents online - go straight to voicemail (recorded + transcribed)
-      twiml += `<Say voice="${voice}">${vmPrompt}</Say>`;
+      twiml += `<Say voice="${xmlEscape(voice)}">${vmPrompt}</Say>`;
       twiml += `<Record maxLength="120" playBeep="true" transcribe="true"`;
       twiml += ` transcribeCallback="${FN}/twilio-voicemail?mode=transcription"`;
       twiml += ` action="${FN}/twilio-voicemail?ticket=${ticketId || ""}${regionParam}" />`;
-      twiml += `<Say voice="${voice}">We didn't receive a message. Goodbye.</Say>`;
+      twiml += `<Say voice="${xmlEscape(voice)}">We didn't receive a message. Goodbye.</Say>`;
     }
 
     twiml += '</Response>';

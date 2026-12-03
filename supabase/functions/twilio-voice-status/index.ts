@@ -114,7 +114,7 @@ serve(async (req) => {
         `<Say voice="${voice}">${vmPrompt}</Say>` +
         `<Record maxLength="120" playBeep="true" transcribe="true"` +
         ` transcribeCallback="${FN}/twilio-voicemail?mode=transcription"` +
-        ` action="${FN}/twilio-voicemail?ticket=${ticketId}${regionCode ? `&region=${regionCode}` : ""}" />` +
+        ` action="${FN}/twilio-voicemail?ticket=${ticketId}${regionCode ? `&amp;region=${regionCode}` : ""}" />` +
         `<Say voice="${voice}">We didn't receive a message. Goodbye.</Say>` +
         `</Response>`,
         { headers: { "Content-Type": "text/xml" } }
