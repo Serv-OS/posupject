@@ -33,6 +33,7 @@ const cors = {
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 const RETURN_URL = () => (Deno.env.get("SIGNUP_RETURN_URL") || "https://serv-os.app/signup/done").replace(/\/$/, "");
+const TERMS_URL = () => Deno.env.get("SIGNUP_TERMS_URL") || "https://www.serv-os.app/legal";
 const PRODUCT_COLS = "id, name, description, category, billing_type, signup_key, default_price, default_price_usd, active, image_url";
 
 Deno.serve(async (req) => {
@@ -236,6 +237,7 @@ async function createCompany(s: any, co: any, contactId: string, row: any, takeC
     tax_rate: s.currency === "USD" ? 0 : 20,
     one_off_subtotal: co.first.subtotal, tax_amount: co.first.tax, one_off_total: co.first.total,
     recurring_arr: round2(co.monthly * 12), notes,
+    terms: `Accepted on the website at sign up: ${TERMS_URL()}`,
     accepted_at: now, signed_at: now, signed_by_name: ownerName, signer_ip: row.ip || null,
   }).select("id, quote_number").single(), "quote");
   const qLines = co.lines.map((l: any, i: number) => ({
