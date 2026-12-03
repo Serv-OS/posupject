@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { validateStart, siteTimezone, nextBill, regionToday, packAnswers, companyDetails, signupAllowed, siteMonthly, US_STATE_TZ } from '../../supabase/functions/_shared/signupFlow.js';
+import { hasNetworkKit, validateStart, siteTimezone, nextBill, regionToday, packAnswers, companyDetails, signupAllowed, siteMonthly, US_STATE_TZ } from '../../supabase/functions/_shared/signupFlow.js';
 
 const good = (o = {}) => ({
   request_id: 'req_12345678', currency: 'GBP', accept_terms: true,
   owner: { first_name: 'Sam', last_name: 'Lee', email: 'Sam@Example.com ', phone: '07700 900123' },
   company: { type: 'Organisation', legal_name: 'Leeds Pizza Ltd', reg_number: '12345678', tax_number: 'GB123', address: '1 High St', city: 'Leeds', postcode: 'LS1 1AA' },
-  sites: [{ key: 'a', name: 'Leeds', address: '1 High St', city: 'Leeds', postcode: 'LS1 1AA', plan_key: 'plan_start', setup_key: 'setup_self', devices: { pos: 1 }, hardware: {} }],
+  sites: [{ key: 'a', name: 'Leeds', address: '1 High St', city: 'Leeds', postcode: 'LS1 1AA', plan_key: 'plan_start', setup_key: 'setup_self', devices: { pos: 1 }, hardware: {}, internet_confirmed: true }],
   ...o,
 });
 
@@ -26,7 +26,7 @@ describe('validateStart', () => {
   });
   it('a site that is its own company needs that company', () => {
     const s = good();
-    s.sites.push({ key: 'b', name: 'York', address: '2 St', postcode: 'YO1 1AA', company: 'new', plan_key: 'plan_start', setup_key: 'setup_self' });
+    s.sites.push({ key: 'b', name: 'York', address: '2 St', postcode: 'YO1 1AA', company: 'new', plan_key: 'plan_start', setup_key: 'setup_self', internet_confirmed: true });
     expect(validateStart(s).error).toMatch(/York company/);
     s.sites[1].co = { type: 'Organisation', legal_name: 'York Pizza Ltd', address: '2 St' };
     expect(validateStart(s).value.sites[1].co.legal_name).toBe('York Pizza Ltd');
@@ -103,5 +103,22 @@ describe('packAnswers', () => {
   it('a sole trader has no company number', () => {
     const a = packAnswers({ type: 'Individual', legal_name: 'Sam Lee', reg_number: '1', address: 'x' }, { name: 'Cafe' }, owner, 'GBP');
     expect(a.company.company_number).toBeUndefined();
+  });
+});
+
+describe('internet', () => {
+  it('no network kit needs the internet confirmed', () => {
+    const s = good();
+    delete s.sites[0].internet_confirmed;
+    expect(validateStart(s).error).toMatch(/working internet connection/);
+    s.sites[0].hardware = { hw_router: 1 };
+    expect(validateStart(s).ok).toBe(true);
+  });
+  it('network kit means we install the network on the pack', () => {
+    expect(hasNetworkKit({ hw_wifi: 2 })).toBe(true);
+    expect(hasNetworkKit({ hw_pos: 2 })).toBe(false);
+    const co = { type: 'Organisation', legal_name: 'X Ltd', address: 'a' };
+    expect(packAnswers(co, { name: 'S', hardware: {} }, { first_name: 'a', last_name: 'b' }, 'GBP').site_readiness).toEqual({ network_by_us: 'No' });
+    expect(packAnswers(co, { name: 'S', hardware: { hw_4g_backup: 1 } }, { first_name: 'a', last_name: 'b' }, 'GBP').site_readiness).toEqual({ network_by_us: 'Yes' });
   });
 });

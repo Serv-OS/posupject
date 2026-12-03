@@ -113,6 +113,11 @@ export function validateStart(body) {
       if (!US_STATES.includes(site.state)) return { ok: false, error: `${label}: choose the state.` };
       if (!/^\d{5}(-\d{4})?$/.test(site.postcode)) return { ok: false, error: `${label}: enter a 5 digit ZIP code.` };
     }
+    // No network kit on the order: the customer must confirm the building has working internet (Peter, 3 Dec 2026).
+    site.internet_confirmed = s.internet_confirmed === true;
+    if (!hasNetworkKit(site.hardware) && !site.internet_confirmed) {
+      return { ok: false, error: `${label}: you chose no network kit. Confirm the building has an active, working internet connection.` };
+    }
     if (site.company === 'new') {
       const co = company(s.co, currency, `${label} company`);
       if (co.error) return { ok: false, error: co.error };
@@ -122,6 +127,10 @@ export function validateStart(body) {
   }
   return { ok: true, value: { request_id, currency, owner, company: main.value, finance: b.finance === 'spread' ? 'spread' : 'now', sites } };
 }
+
+/** Network kit the sign up can sell: any of these on a site's order means we bring the network. */
+export const NETWORK_KEYS = ['hw_router', 'hw_wifi', 'hw_4g_backup'];
+export const hasNetworkKit = (hardware) => NETWORK_KEYS.some((k) => Math.floor(Number(hardware?.[k]) || 0) > 0);
 
 /** The company record a company key stands for: the main business, or the details a site gave for its own company. */
 export function companyDetails(start, companyKey) {
@@ -171,6 +180,7 @@ export function packAnswers(co, site, owner, currency) {
   a.company = companyAns;
   if (!us && co.tax_number) a.vat = { registered: 'Yes', number: co.tax_number };
   a.trading = { trading_name: site.name };
+  if (site.hardware) a.site_readiness = { network_by_us: hasNetworkKit(site.hardware) ? 'Yes' : 'No' };
   const siteAddr = [site.address, site.city, site.state, site.postcode].filter(Boolean).join(', ');
   if (siteAddr && siteAddr !== companyAns.address) { a.trading.same_address = 'No'; a.trading.trading_address = siteAddr; }
   return a;
