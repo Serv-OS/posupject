@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { Landmark, Plus, RefreshCw, X, AlertTriangle, Search, Sparkles, Lock } from 'lucide-react';
 import { fmtMoney as fmtCcy } from '../../lib/money.js';
 import { suggestMatch, suggestInvoice, suggestPaidInvoice, invoiceBalance, applyRule, normalizePayee } from '../../lib/bankRecon.js';
+import { payoutCandidates, suggestPayout, payoutSplit, paidAmount } from '../../lib/cardPayout.js';
 
 // The bank feed (Monzo Business, live). Peter, 25 Nov 2026:
 //  1. only people the owner allows see it (profiles.bank_feed_access)
@@ -12,6 +13,9 @@ import { suggestMatch, suggestInvoice, suggestPaidInvoice, invoiceBalance, apply
 //  6. a refund pairs with the payment it reverses
 //  7. company card spend goes to the person who spent it, as an expense they
 //     add the receipt to
+// Card payouts (3 Dec 2026): Adyen or Stripe pays several card payments in one
+// line with its fees taken off. "Card payout" matches that line to all of them
+// and books the fees as a paid bill in Card processing fees.
 // This CRM works in pounds AND dollars (UK Monzo, US Brex). Every line, account
 // and document carries its currency; a line is only ever matched to a document
 // in the same currency.
@@ -61,11 +65,13 @@ export default function BankFeedPanel({ profile, onNavigate }) {
   const [matchFor, setMatchFor] = useState(null); // the line the Find match window is open for
   const [cardFor, setCardFor] = useState(null);   // the line being given to a person as card spend
   const [brexOpen, setBrexOpen] = useState(false); // Brex connects with a token pasted here
+  const [payoutFor, setPayoutFor] = useState(null); // the line being booked as a card payout
+  const [payouts, setPayouts] = useState([]);        // card payouts already booked, with their invoices
   const allowed = canSeeBank(profile);
 
   const load = useCallback(async () => {
     if (!allowed) return;
-    const [c, a, t, d, b, e, inv, r, cat, ppl, co, pinv] = await Promise.all([
+    const [c, a, t, d, b, e, inv, r, cat, ppl, co, pinv, po] = await Promise.all([
       supabase.from('bank_connections').select('*').order('created_at', { ascending: false }),
       supabase.from('bank_accounts').select('*'),
       supabase.from('bank_transactions').select('*').eq('reconciled', false).order('booking_date', { ascending: false }).limit(500),
@@ -77,7 +83,8 @@ export default function BankFeedPanel({ profile, onNavigate }) {
       supabase.from('expense_categories').select('id, label').eq('active', true).order('sort'),
       supabase.from('profiles').select('id, display_name, role').in('role', ['owner', 'editor']).order('display_name'),
       supabase.from('companies').select('id, name').order('name'),
-      supabase.from('invoices').select('id, invoice_number, total, amount_paid, currency, paid_at, due_date, issue_date, company:companies(name)').eq('status', 'paid').order('invoice_number', { ascending: false }).limit(1500),
+      supabase.from('invoices').select('id, invoice_number, total, amount_paid, currency, paid_at, due_date, issue_date, stripe_paid_sessions, company:companies(name)').eq('status', 'paid').order('invoice_number', { ascending: false }).limit(1500),
+      supabase.from('card_payouts').select('*, items:card_payout_items(invoice_id, amount)').order('payout_date', { ascending: false }).limit(1000),
     ]);
     setConnections(c.data || []); setAccounts(a.data || []);
     setTxns(t.data || []); setDone(d.data || []);
@@ -86,6 +93,7 @@ export default function BankFeedPanel({ profile, onNavigate }) {
     setInvoices((inv.data || []).map(x => ({ ...x, company_name: x.company?.name })).filter(x => invoiceBalance(x) > 0));
     setRules(r.data || []); setCategories(cat.data || []); setPeople(ppl.data || []); setCompanies(co.data || []);
     setPaidInvoices((pinv.data || []).map(x => ({ ...x, company_name: x.company?.name })));
+    setPayouts(po.error ? [] : (po.data || []));
   }, [allowed]);
   useEffect(() => { load(); }, [load]);
 
@@ -238,6 +246,22 @@ export default function BankFeedPanel({ profile, onNavigate }) {
   // Invoices a bank line is already linked to (booked or linked), so a paid
   // invoice is only ever claimed once.
   const linkedIds = useMemo(() => new Set(done.filter(x => x.matched_type === 'invoice' && x.matched_id).map(x => x.matched_id)), [done]);
+  // Card paid invoices already in a payout or linked to their own bank line.
+  const inPayout = useMemo(() => new Set([...linkedIds, ...payouts.flatMap(p => (p.items || []).map(i => i.invoice_id))]), [linkedIds, payouts]);
+  const payoutSugs = useMemo(() => {
+    const m = {};
+    for (const t of txns) if (Number(t.amount) > 0 && /adyen|stripe/i.test(`${t.payee || ''} ${t.description || ''}`)) m[t.id] = suggestPayout(payoutCandidates(paidInvoices, t, inPayout), t.amount);
+    return m;
+  }, [txns, paidInvoices, inPayout]);
+  const payoutSugFor = (t) => payoutSugs[t.id] || null;
+  const payoutOf = (t) => payouts.find(p => p.bank_txn_id === t.id);
+  const undoPayout = async (t) => {
+    const p = payoutOf(t);
+    if (!p) return;
+    const { error } = await supabase.rpc('undo_card_payout', { p_payout_id: p.id });
+    if (error) { fail(error.message); return; }
+    flash('Card payout taken off. The line is open again and the fee bill is gone.'); load();
+  };
   const suggestFor = (t) => (Number(t.amount) > 0
     ? suggestInvoice(t, invoices.filter(sameCcy(t))) || suggestPaidInvoice(t, paidInvoices.filter(sameCcy(t)), linkedIds)
     : suggestMatch(t, bills.filter(sameCcy(t)), expenses.filter(sameCcy(t))));
@@ -341,7 +365,8 @@ export default function BankFeedPanel({ profile, onNavigate }) {
                 : visible.map(t => <Row key={t.id} t={t} sug={suggestFor(t)} ai={aiFor(t)} docLabel={docLabel} nameOf={nameOf} catOf={catOf}
                     onMatch={(type, id) => (type === 'refund' ? pairRefund(t, [...txns, ...done].find(x => x.id === id)) : matchDoc(t, type, id))}
                     onFind={() => setMatchFor(t)} onBill={() => createBill(t)} onInvoice={() => createInvoice(t)}
-                    onCard={() => setCardFor(t)} onIgnore={() => ignore(t)} onAsk={() => askAi([t.id])} />)}
+                    onCard={() => setCardFor(t)} onIgnore={() => ignore(t)} onAsk={() => askAi([t.id])}
+                    payoutSug={payoutSugFor(t)} onPayout={() => setPayoutFor(t)} />)}
             </div>
           </div>
 
@@ -356,11 +381,13 @@ export default function BankFeedPanel({ profile, onNavigate }) {
                   <div key={t.id} className="px-4 py-2.5 flex items-center gap-3 text-sm">
                     <div className="flex-1 min-w-0">
                       <div className="text-paper truncate">{t.payee || t.description || 'Payment'}</div>
-                      <div className="text-[10px] text-dim">{fmtD(t.booking_date)} · {t.matched_type === 'refund' ? 'refund pair' : t.matched_type}{t.assigned_to ? ` · ${nameOf(t.assigned_to)}` : ''}</div>
+                      <div className="text-[10px] text-dim">{fmtD(t.booking_date)} · {t.matched_type === 'refund' ? 'refund pair' : t.matched_type === 'card_payout' ? payoutLine(payoutOf(t)) : t.matched_type}{t.assigned_to ? ` · ${nameOf(t.assigned_to)}` : ''}</div>
                     </div>
                     <div className={`tabular-nums shrink-0 ${t.amount > 0 ? 'text-emerald-600' : 'text-paper'}`}>{t.amount > 0 ? '+' : ''}{fmtMoney(t.amount, t.currency)}</div>
                     {['invoice', 'bill', 'expense'].includes(t.matched_type) && t.matched_id && <button onClick={() => onNavigate?.(t.matched_type, t.matched_id)} className="text-xs text-ember">Open</button>}
                     {['ignored', 'refund'].includes(t.matched_type) && <button onClick={() => undo(t)} className="text-xs text-dim hover:text-paper">Undo</button>}
+                    {t.matched_type === 'card_payout' && payoutOf(t)?.fee_bill_id && <button onClick={() => onNavigate?.('bill', payoutOf(t).fee_bill_id)} className="text-xs text-ember">Fee bill</button>}
+                    {t.matched_type === 'card_payout' && <button onClick={() => undoPayout(t)} className="text-xs text-dim hover:text-paper">Undo</button>}
                   </div>
                 ))}
               </div>
@@ -381,6 +408,15 @@ export default function BankFeedPanel({ profile, onNavigate }) {
           setCardFor(null); load();
         }} />}
 
+      {payoutFor && <CardPayout t={payoutFor} candidates={payoutCandidates(paidInvoices, payoutFor, inPayout, 45)} sug={suggestPayout(payoutCandidates(paidInvoices, payoutFor, inPayout), payoutFor.amount)}
+        onClose={() => setPayoutFor(null)}
+        onDone={async ({ ids, fees, other, provider, note: n }) => {
+          const { error } = await supabase.rpc('book_card_payout', { p_txn_id: payoutFor.id, p_invoices: ids, p_fees: fees, p_other: other, p_provider: provider, p_note: n || null });
+          if (error) { fail('Could not book the payout. ' + error.message); return false; }
+          flash(`Card payout booked: ${ids.length} payment${ids.length === 1 ? '' : 's'}${fees > 0 ? `, fees ${fmtMoney(fees, payoutFor.currency)} booked as a paid bill` : ''}.`);
+          setPayoutFor(null); load(); return true;
+        }} />}
+
       {brexOpen && <BrexConnect onClose={() => setBrexOpen(false)} onDone={(res) => {
         setBrexOpen(false);
         const n = (res.accounts || []).reduce((s, a) => s + (a.imported || 0), 0);
@@ -398,7 +434,7 @@ export default function BankFeedPanel({ profile, onNavigate }) {
   );
 }
 
-function Row({ t, sug, ai, docLabel, nameOf, catOf, onMatch, onFind, onBill, onInvoice, onCard, onIgnore, onAsk }) {
+function Row({ t, sug, ai, docLabel, nameOf, catOf, onMatch, onFind, onBill, onInvoice, onCard, onIgnore, onAsk, payoutSug, onPayout }) {
   const inMoney = Number(t.amount) > 0;
   // The rule based match wins when both agree; the AI fills the gaps.
   const aiTarget = ai && !ai.stale && ['invoice', 'bill', 'expense', 'refund'].includes(ai.kind) && ai.target_id;
@@ -432,7 +468,9 @@ function Row({ t, sug, ai, docLabel, nameOf, catOf, onMatch, onFind, onBill, onI
       <div className="flex items-center gap-1.5 flex-wrap">
         {sug && <Btn tone="go" onClick={() => onMatch(sug.type, sug.id)}>{sug.type === 'invoice_paid' ? 'Link' : 'Match'} {docLabel(sug.type, sug.id)}{sug.part ? ' (part)' : ''}</Btn>}
         {aiTarget && !sameAsSug && <Btn tone="ai" onClick={() => onMatch(ai.kind, ai.target_id)}>{ai.kind === 'refund' ? 'Pair refund' : 'Match'}: {docLabel(ai.kind, ai.target_id)}</Btn>}
+        {payoutSug && !sug && <Btn tone="go" onClick={onPayout}>Card payout: {payoutSug.ids.length} payment{payoutSug.ids.length === 1 ? '' : 's'}, fees {fmtMoney(payoutSug.fees, t.currency)}</Btn>}
         <Btn onClick={onFind}>Find match…</Btn>
+        {inMoney && <Btn onClick={onPayout}>Card payout…</Btn>}
         {inMoney ? <Btn onClick={onInvoice}>Create invoice</Btn> : <Btn onClick={onBill}>Create bill</Btn>}
         {!inMoney && <Btn onClick={onCard}>Company card spend…</Btn>}
         <Btn tone="quiet" onClick={onIgnore}>Ignore</Btn>
@@ -501,6 +539,63 @@ function FindMatch({ t, invoices, paidInvoices = [], bills, expenses, lines, ai,
             {Math.abs(r.amount - amt) < 0.005 && <span className="text-[10px] font-bold text-emerald-600 shrink-0">exact</span>}
           </button>
         ))}
+      </div>
+    </Modal>
+  );
+}
+
+const payoutLine = (p) => (p ? `card payout · ${(p.items || []).length} payments ${fmtMoney(p.gross, p.currency)}, fees ${fmtMoney(p.fees, p.currency)}${Number(p.other) ? `, other ${fmtMoney(p.other, p.currency)}` : ''}` : 'card payout');
+
+// Card payout: one bank line = many card payments less the provider's fees.
+function CardPayout({ t, candidates, sug, onClose, onDone }) {
+  const [ticked, setTicked] = useState(() => new Set(sug?.ids || []));
+  const [other, setOther] = useState('');
+  const [provider, setProvider] = useState(/stripe/i.test(`${t.payee || ''} ${t.description || ''}`) ? 'stripe' : 'adyen');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [s, setS] = useState('');
+  const chosen = candidates.filter(i => ticked.has(i.id));
+  const split = payoutSplit(chosen, t.amount, Number(other) || 0);
+  const k = s.trim().toLowerCase();
+  const shown = candidates.filter(i => !k || `inv-${i.invoice_number} ${i.company_name || ''} ${paidAmount(i).toFixed(2)}`.toLowerCase().includes(k));
+  const flip = (id) => setTicked(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const input = 'px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper';
+  const warn = !split.ok ? 'The ticked payments come to less than the money received. Tick more, or put a minus amount in Other.'
+    : split.pct > 0.05 ? `Fees are ${(split.pct * 100).toFixed(1)}% of the payments. Check nothing is missing.` : '';
+  return (
+    <Modal wide title={`Card payout · +${fmtMoney(t.amount, t.currency)} on ${fmtD(t.booking_date)}`} onClose={onClose}>
+      <div className="space-y-3 p-1">
+        <div className="text-sm text-muted">Tick the card payments in this payout. What they come to, less what reached the bank, is the card fees. The fees are booked as a paid bill in Card processing fees.</div>
+        <div className="flex items-center gap-1.5 bg-card border border-bdr rounded-lg px-2 py-1.5">
+          <Search size={14} className="text-dim" />
+          <input value={s} onChange={e => setS(e.target.value)} placeholder="Search number, name or amount" className="bg-transparent text-sm text-paper outline-none flex-1" />
+        </div>
+        <div className="max-h-72 overflow-y-auto divide-y divide-bdr/60 border border-bdr rounded-xl">
+          {shown.length === 0 ? <div className="p-4 text-center text-dim text-sm">No card paid invoices in the 45 days before this payout.</div> : shown.map(i => (
+            <label key={i.id} className="px-3 py-2 flex items-center gap-2 text-sm cursor-pointer hover:bg-card">
+              <input type="checkbox" checked={ticked.has(i.id)} onChange={() => flip(i.id)} />
+              <span className="flex-1 min-w-0 truncate text-paper">INV-{i.invoice_number} · {i.company_name || 'No customer'}</span>
+              <span className="text-[11px] text-dim shrink-0">paid {fmtD(i.paid_at)}</span>
+              <span className="tabular-nums shrink-0 w-24 text-right">{fmtMoney(paidAmount(i), i.currency)}</span>
+            </label>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><div className="text-[11px] text-dim mb-1">Paid out by</div>
+            <select className={`${input} w-full`} value={provider} onChange={e => setProvider(e.target.value)}><option value="adyen">Adyen</option><option value="stripe">Stripe</option></select></div>
+          <div><div className="text-[11px] text-dim mb-1">Other taken off (refunds, chargebacks)</div>
+            <input className={`${input} w-full`} inputMode="decimal" value={other} onChange={e => setOther(e.target.value)} placeholder="0.00" /></div>
+        </div>
+        <input className={`${input} w-full`} value={note} onChange={e => setNote(e.target.value)} placeholder="Note, e.g. the payout reference (optional)" />
+        <div className="rounded-xl bg-card border border-bdr p-3 text-sm space-y-1 tabular-nums">
+          <div className="flex justify-between"><span className="text-muted">Card payments ({chosen.length})</span><span>{fmtMoney(split.gross, t.currency)}</span></div>
+          {Number(other) ? <div className="flex justify-between"><span className="text-muted">Other taken off</span><span>{fmtMoney(-Number(other), t.currency)}</span></div> : null}
+          <div className="flex justify-between"><span className="text-muted">Card fees</span><span className={split.ok ? 'text-paper' : 'text-red-600'}>{fmtMoney(-split.fees, t.currency)}{split.gross ? ` (${(split.pct * 100).toFixed(2)}%)` : ''}</span></div>
+          <div className="flex justify-between font-semibold border-t border-bdr pt-1"><span>Reached the bank</span><span>{fmtMoney(t.amount, t.currency)}</span></div>
+        </div>
+        {warn && <div className="text-xs text-amber-700">{warn}</div>}
+        <button disabled={!chosen.length || !split.ok || saving} onClick={async () => { setSaving(true); const ok = await onDone({ ids: chosen.map(i => i.id), fees: split.fees, other: Number(other) || 0, provider, note }); if (!ok) setSaving(false); }}
+          className="btn-glass w-full py-2 rounded-xl text-sm font-semibold disabled:opacity-50">{saving ? 'Booking…' : `Book payout and ${fmtMoney(split.ok ? split.fees : 0, t.currency)} fees`}</button>
       </div>
     </Modal>
   );
