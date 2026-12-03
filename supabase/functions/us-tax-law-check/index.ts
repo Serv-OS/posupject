@@ -76,7 +76,7 @@ State: ${state.name} (${state.state}).
 Our table today:
 ${JSON.stringify({ rules: entry?.rules || [], nexus: { sales_usd: state.nexus_sales_usd, transactions: state.nexus_transactions, note: state.nexus_note } }, null, 1)}
 
-Search the state's own revenue department pages, its statutes and recent news (2025 onwards) and check:
+First open the source pages in our table with web fetch. Then search the state's own revenue department pages, its statutes and recent news (2025 onwards) and check:
 1. Is each yes or no in the rule in force today still right for this buyer?
 2. Has a law, final rule or official notice set a change for a date in the next 18 months?
 3. Has the remote seller register threshold (sales dollars, number of sales, period) changed?
@@ -97,7 +97,7 @@ async function checkOne(supabase: any, client: Anthropic, state: any, today: str
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-      tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 6 }],
+      tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 8 }, { type: "web_fetch_20260209", name: "web_fetch", max_uses: 6 }],
       messages,
     } as any);
     if (res.stop_reason !== "pause_turn") break;
