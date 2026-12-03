@@ -9,6 +9,7 @@ import CreditNoteModal, { plainError, regionToday, loadCreditBasis } from './Cre
 import ApplyCreditModal, { allocError } from './ApplyCreditModal.jsx';
 import AmountReceivedModal from './AmountReceivedModal.jsx';
 import BillInStagesModal from './BillInStagesModal.jsx';
+import CardFeeButton from './CardFeeButton.jsx';
 import { listPrice, unitPriceFor, isPricedIn, lineDescriptionFor, BUNDLE_SELECT, bundleParts, bundleBuildable, isSellable } from '../../lib/catalogue';
 import { round2, taxLabelFor, defaultTaxRateFor, currencySymbol, currencyLocale } from '../../lib/money';
 import { currencyForCountry, loadRegions, mergeSeller } from '../../lib/region';
@@ -731,6 +732,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                 {savedInv.paid_into === 'posup' ? <><Check size={14} /> Paid into POSUP</> : 'Paid into POSUP?'}
               </button>
             )}
+            {savedInv && Number(savedInv.amount_paid) > 0 && <CardFeeButton key={`${savedInv.id}-${savedInv.amount_paid}`} inv={savedInv} canWrite={canWrite} />}
             {canMarkPaid && <button onClick={markPaid} disabled={saving} className="px-3 py-2 rounded-xl text-sm font-semibold bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 flex items-center gap-1.5 disabled:opacity-50"><Check size={14} /> Mark paid</button>}
             {!locked && <button onClick={voidInvoice} title="Void" className="btn-ghost px-3 py-2 rounded-xl text-sm flex items-center gap-1.5 text-muted"><Ban size={14} /></button>}
             {profile.role === 'owner' && <button onClick={del} title="Delete" className="px-3 py-2 text-red-600 border border-red-200 rounded-xl hover:bg-red-50"><Trash2 size={14} /></button>}
