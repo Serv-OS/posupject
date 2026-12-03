@@ -18,6 +18,16 @@
 //   ADYEN_SHOPPER_STATEMENT the name on the payer's card statement, e.g. "ServOS" (22 characters at most)
 //   ADYEN_HMAC_KEY         the webhook's HMAC key, for the signature check
 //   ADYEN_WEBHOOK_USER / ADYEN_WEBHOOK_PASSWORD   the webhook's basic auth
+//
+// TWO ACCOUNTS (Peter, 3 Dec 2026): UK and US have separate Adyen accounts.
+// The names above are the UK account, which takes GBP (and, until the US one
+// is set, everything else, exactly as before). The US account uses the same
+// names with ADYEN_US_ in front (ADYEN_US_API_KEY, ADYEN_US_MERCHANT_ACCOUNT,
+// ADYEN_US_ENV, ADYEN_US_LIVE_PREFIX, ADYEN_US_BALANCE_ACCOUNT, ADYEN_US_STORE,
+// ADYEN_US_SHOPPER_STATEMENT, ADYEN_US_HMAC_KEY ...). Once ADYEN_US_API_KEY and
+// ADYEN_US_MERCHANT_ACCOUNT are both set, every USD payment, saved card and
+// refund goes through the US account. Nothing in the US account is borrowed
+// from the UK one except ADYEN_ENV when ADYEN_US_ENV is unset.
 
 const API_VERSION = "v71";
 
@@ -53,6 +63,8 @@ export function checkoutBase(env: string | undefined, livePrefix: string | undef
 }
 
 export type AdyenConfig = {
+  /** Which of our Adyen accounts this is: "uk" (the original names) or "us" (ADYEN_US_*). */
+  account?: "uk" | "us";
   apiKey: string; merchantAccount: string; env: string; livePrefix?: string;
   /** Where OUR money lands. On a reseller platform, without this the funds sit
    *  on the platform's liable account, which is not ours. */
@@ -70,22 +82,59 @@ export type AdyenConfig = {
   shopperStatement?: string;
 };
 
-/** Read the environment, or say plainly that Adyen is not set up here yet. */
-export function adyenConfig(): AdyenConfig | null {
-  const apiKey = Deno.env.get("ADYEN_API_KEY");
-  const merchantAccount = Deno.env.get("ADYEN_MERCHANT_ACCOUNT");
+type EnvGet = (name: string) => string | undefined | null;
+const denoEnv: EnvGet = (name) => Deno.env.get(name);
+
+/** One account's settings, read from the names that start with `prefix` ("ADYEN_" or "ADYEN_US_"). */
+function accountFromEnv(get: EnvGet, prefix: string, account: "uk" | "us"): AdyenConfig | null {
+  const v = (name: string) => String(get(prefix + name) || "").trim();
+  const apiKey = v("API_KEY");
+  const merchantAccount = v("MERCHANT_ACCOUNT");
   if (!apiKey || !merchantAccount) return null;
   return {
+    account,
     apiKey, merchantAccount,
-    env: (Deno.env.get("ADYEN_ENV") || "test").toLowerCase(),
-    livePrefix: Deno.env.get("ADYEN_LIVE_PREFIX") || undefined,
-    balanceAccount: Deno.env.get("ADYEN_BALANCE_ACCOUNT") || undefined,
-    feesOnUs: (Deno.env.get("ADYEN_FEES_ON_US") || "true").toLowerCase() !== "false",
-    store: (Deno.env.get("ADYEN_STORE") || "").trim() || undefined,
-    storeCurrencies: currencyList(Deno.env.get("ADYEN_STORE_CURRENCIES")),
-    shopperStatement: statementName(Deno.env.get("ADYEN_SHOPPER_STATEMENT")) || undefined,
+    env: (v("ENV") || String(get("ADYEN_ENV") || "") || "test").toLowerCase(),
+    livePrefix: v("LIVE_PREFIX") || undefined,
+    balanceAccount: v("BALANCE_ACCOUNT") || undefined,
+    feesOnUs: (v("FEES_ON_US") || "true").toLowerCase() !== "false",
+    store: v("STORE") || undefined,
+    storeCurrencies: currencyList(v("STORE_CURRENCIES")),
+    shopperStatement: statementName(v("SHOPPER_STATEMENT")) || undefined,
   };
 }
+
+/** The US account, when its key and merchant account are both set. */
+export const usAccountFromEnv = (get: EnvGet) => accountFromEnv(get, "ADYEN_US_", "us");
+
+/**
+ * The account for this currency. USD uses the US account once it is set up;
+ * everything else, and USD before then, uses the UK account (as before).
+ * Pure: `get` reads the settings, so a test can pass its own.
+ */
+export function adyenConfigFromEnv(get: EnvGet, currency?: string | null): AdyenConfig | null {
+  if (String(currency || "").toUpperCase() === "USD") {
+    const us = usAccountFromEnv(get);
+    if (us) return us;
+  }
+  return accountFromEnv(get, "ADYEN_", "uk");
+}
+
+/** Every account that is set up, UK first. The webhook accepts notifications from any of them. */
+export function adyenAccountsFromEnv(get: EnvGet): AdyenConfig[] {
+  return [accountFromEnv(get, "ADYEN_", "uk"), usAccountFromEnv(get)].filter(Boolean) as AdyenConfig[];
+}
+
+/** The account a notification came from, by its merchant account code. */
+export function adyenConfigForMerchantFromEnv(get: EnvGet, merchantAccountCode: string | null | undefined): AdyenConfig | null {
+  const code = String(merchantAccountCode || "");
+  return adyenAccountsFromEnv(get).find((c) => c.merchantAccount === code) || null;
+}
+
+/** Read the environment, or say plainly that Adyen is not set up here yet. Pass the money's currency. */
+export const adyenConfig = (currency?: string | null) => adyenConfigFromEnv(denoEnv, currency);
+export const adyenAccounts = () => adyenAccountsFromEnv(denoEnv);
+export const adyenConfigForMerchant = (code: string | null | undefined) => adyenConfigForMerchantFromEnv(denoEnv, code);
 
 /** "gbp, usd" as ["GBP", "USD"]. Nothing typed is an empty list, which means every currency. */
 export function currencyList(raw: string | null | undefined): string[] {

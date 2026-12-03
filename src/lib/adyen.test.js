@@ -370,3 +370,65 @@ describe('a customer can always pay, even if Adyen refuses our store', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+// ── Two Adyen accounts, UK and US (3 Dec 2026) ─────────────────────────────
+import { adyenConfigFromEnv, adyenAccountsFromEnv, adyenConfigForMerchantFromEnv } from '../../supabase/functions/_shared/adyen.ts';
+import { cardsOnFrom } from '../../supabase/functions/_shared/billingCards.ts';
+
+const envOf = (o) => (k) => o[k];
+const UK_ONLY = { ADYEN_API_KEY: 'uk-key', ADYEN_MERCHANT_ACCOUNT: 'ServOSUK', ADYEN_ENV: 'live', ADYEN_LIVE_PREFIX: 'ukpre', ADYEN_STORE: 'UKSTORE', ADYEN_CARDS_ON: 'true' };
+const BOTH = { ...UK_ONLY, ADYEN_US_API_KEY: 'us-key', ADYEN_US_MERCHANT_ACCOUNT: 'ServOSUS', ADYEN_US_LIVE_PREFIX: 'uspre', ADYEN_US_STORE: 'USSTORE' };
+
+describe('which Adyen account takes the money', () => {
+  it('uses the UK account for pounds', () => {
+    const c = adyenConfigFromEnv(envOf(BOTH), 'GBP');
+    expect(c.account).toBe('uk'); expect(c.merchantAccount).toBe('ServOSUK'); expect(c.store).toBe('UKSTORE');
+  });
+  it('uses the US account for dollars once it is set', () => {
+    const c = adyenConfigFromEnv(envOf(BOTH), 'usd');
+    expect(c.account).toBe('us'); expect(c.apiKey).toBe('us-key'); expect(c.merchantAccount).toBe('ServOSUS');
+    expect(c.livePrefix).toBe('uspre'); expect(c.store).toBe('USSTORE');
+  });
+  it('never borrows the UK store, balance account or prefix for the US account', () => {
+    const c = adyenConfigFromEnv(envOf({ ...UK_ONLY, ADYEN_BALANCE_ACCOUNT: 'BA-UK', ADYEN_US_API_KEY: 'k', ADYEN_US_MERCHANT_ACCOUNT: 'ServOSUS' }), 'USD');
+    expect(c.store).toBeUndefined(); expect(c.balanceAccount).toBeUndefined(); expect(c.livePrefix).toBeUndefined();
+  });
+  it('takes ADYEN_ENV for the US account unless ADYEN_US_ENV says otherwise', () => {
+    expect(adyenConfigFromEnv(envOf(BOTH), 'USD').env).toBe('live');
+    expect(adyenConfigFromEnv(envOf({ ...BOTH, ADYEN_US_ENV: 'TEST' }), 'USD').env).toBe('test');
+  });
+  it('keeps dollars on the UK account until the US account is set, exactly as before', () => {
+    expect(adyenConfigFromEnv(envOf(UK_ONLY), 'USD').account).toBe('uk');
+    expect(adyenConfigFromEnv(envOf({ ...UK_ONLY, ADYEN_US_API_KEY: 'only-half' }), 'USD').account).toBe('uk');
+  });
+  it('with no currency, is the UK account', () => {
+    expect(adyenConfigFromEnv(envOf(BOTH)).account).toBe('uk');
+  });
+  it('is nothing when no account is set', () => {
+    expect(adyenConfigFromEnv(envOf({}), 'GBP')).toBeNull();
+    expect(adyenAccountsFromEnv(envOf({}))).toEqual([]);
+  });
+  it('finds the account a notification came from', () => {
+    expect(adyenAccountsFromEnv(envOf(BOTH)).map((a) => a.account)).toEqual(['uk', 'us']);
+    expect(adyenConfigForMerchantFromEnv(envOf(BOTH), 'ServOSUS').account).toBe('us');
+    expect(adyenConfigForMerchantFromEnv(envOf(BOTH), 'ServOSUK').account).toBe('uk');
+    expect(adyenConfigForMerchantFromEnv(envOf(BOTH), 'SomeoneElse')).toBeNull();
+  });
+});
+
+describe('saved cards follow the account', () => {
+  it('saves pound cards when cards are on', () => {
+    expect(cardsOnFrom(envOf(UK_ONLY), 'GBP')).toBe(true);
+  });
+  it('keeps dollar cards off until the US account is set', () => {
+    expect(cardsOnFrom(envOf(UK_ONLY), 'USD')).toBe(false);
+    expect(cardsOnFrom(envOf({ ...UK_ONLY, ADYEN_CARDS_CURRENCIES: 'GBP,USD' }), 'USD')).toBe(false);
+  });
+  it('turns dollar cards on by itself once the US account is set', () => {
+    expect(cardsOnFrom(envOf(BOTH), 'USD')).toBe(true);
+  });
+  it('is off for every currency while ADYEN_CARDS_ON is not true', () => {
+    expect(cardsOnFrom(envOf({ ...BOTH, ADYEN_CARDS_ON: 'false' }), 'USD')).toBe(false);
+    expect(cardsOnFrom(envOf({ ...BOTH, ADYEN_CARDS_ON: '' }), 'GBP')).toBe(false);
+  });
+});

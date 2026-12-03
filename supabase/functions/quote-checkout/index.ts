@@ -62,7 +62,8 @@ serve(async (req) => {
 
     // Adyen is ours; Stripe is what we are leaving. Whichever is configured on
     // this instance answers, so the switch is a secret, not a deploy.
-    const adyen = adyenConfig();
+    // The account for the quote's currency: US dollars go to the US Adyen account once it is set.
+    const adyen = adyenConfig(quote.currency || "GBP");
     if (adyen) {
       // The reference the webhook maps back to money is the INVOICE's id, so
       // the invoice has to exist before the link does. For a signed quote it

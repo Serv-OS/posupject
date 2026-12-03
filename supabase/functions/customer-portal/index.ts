@@ -225,7 +225,7 @@ Deno.serve(async (req) => {
       const { data: card } = await db.from("billing_cards").select("*").eq("id", String(body.card_id || "")).maybeSingle();
       if (!card || !companyIds.includes(card.company_id)) return json({ error: "Not found" }, 404);
       if (!card.active) return json({ ok: true, already: true });
-      const cfg = adyenConfig();
+      const cfg = adyenConfig(await currencyOf(card.company_id));
       if (cfg) {
         try { await deleteStoredCard(cfg, card.stored_payment_method_id, card.shopper_reference); }
         catch (e) {

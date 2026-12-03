@@ -6,6 +6,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { adyenConfig, deleteStoredCard } from "../_shared/adyen.ts";
+import { companyCurrency } from "../_shared/billingCards.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -34,7 +35,8 @@ Deno.serve(async (req) => {
     if (!card) return json({ error: "Card not found" }, 404);
     if (!card.active) return json({ ok: true, already: true });
 
-    const cfg = adyenConfig();
+    // Removed from the account that holds it: the one for the company's currency.
+    const cfg = adyenConfig(await companyCurrency(admin, card.company_id));
     if (cfg) {
       try { await deleteStoredCard(cfg, card.stored_payment_method_id, card.shopper_reference); }
       catch (e) {
