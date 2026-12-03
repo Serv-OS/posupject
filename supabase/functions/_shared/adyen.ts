@@ -250,13 +250,18 @@ export function paymentLinkBody(cfg: AdyenConfig, input: LinkInput, now: number 
  */
 export function linkIdempotencyKey(cfg: AdyenConfig, input: LinkInput): string {
   const currency = (input.currency || "GBP").toUpperCase();
-  const base = `link-${input.reference}-${minorUnits(input.amount)}-${currency}${input.storeCardFor ? "-store" : ""}`;
+  // "-s" not "-store": a monthly invoice that saves the card, with our store
+  // set, came to 65 characters and Adyen refused every pay link (3 Dec 2026).
+  const base = `link-${input.reference}-${minorUnits(input.amount)}-${currency}${input.storeCardFor ? "-s" : ""}`;
   const store = storeFor(cfg, currency);
   const statement = statementName(cfg.shopperStatement);
-  if (!store && !statement) return base;
   // Five characters, not the words: Adyen stops a key at 64 characters and the
   // invoice id already takes most of them.
-  return `${base}-${shortHash(`${store || ""}|${statement}`)}`;
+  const key = !store && !statement ? base : `${base}-${shortHash(`${store || ""}|${statement}`)}`;
+  if (key.length <= 64) return key;
+  // Never over 64, whatever the reference: the reference becomes two hashes.
+  const rest = key.slice(5 + String(input.reference).length);
+  return `link-${shortHash(String(input.reference))}${shortHash(`x${input.reference}`)}${rest}`.slice(0, 64);
 }
 
 /** A short, steady fingerprint of a string (FNV-1a, base 36, five characters). Not a secret. */

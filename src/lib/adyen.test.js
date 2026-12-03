@@ -302,6 +302,10 @@ describe('our own store, so the payer sees our name and the card is priced as a 
   it('stays inside Adyen\'s 64 character key, even on a very large invoice', () => {
     const c = cfg({ store: 'SERVOS-CRM-LONG1', shopperStatement: 'ServOS Hospitality Ltd' });
     expect(linkIdempotencyKey(c, input({ amount: 999999.99 })).length).toBeLessThanOrEqual(64);
+    // The one that broke: a monthly invoice saving the card, with our store and name set.
+    expect(linkIdempotencyKey(c, input({ amount: 999999.99, storeCardFor: 'sv-company-location' })).length).toBeLessThanOrEqual(64);
+    expect(linkIdempotencyKey(c, input({ reference: 'x'.repeat(80), storeCardFor: 'a' })).length).toBeLessThanOrEqual(64);
+    expect(linkIdempotencyKey(c, input({ reference: 'x'.repeat(80) }))).not.toBe(linkIdempotencyKey(c, input({ reference: 'y'.repeat(80) })));
     expect(shortHash('a')).toHaveLength(5);
     expect(shortHash('a')).not.toBe(shortHash('b'));
   });
