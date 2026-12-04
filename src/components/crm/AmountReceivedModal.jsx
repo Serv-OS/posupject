@@ -193,6 +193,8 @@ export default function AmountReceivedModal({ invoice: invoiceProp, kind = 'corr
       refresh().then(restart);
       return;
     }
+    // Billing warning (4 Dec 2026): money in clears the site's overdue warning in ServOS now (the daily run does it too).
+    Promise.resolve().then(() => supabase.functions.invoke('servos-plan-sync', { body: {} })).catch(() => {});
     onSaved?.(data, { kind, payment: payment ? round2(full.amount_paid - full.from_amount) : null, invoice: inv });
   };
 

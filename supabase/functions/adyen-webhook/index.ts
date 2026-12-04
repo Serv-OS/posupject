@@ -28,6 +28,7 @@ import { recordInvoicePayment, logPayment } from "../_shared/invoicePayment.ts";
 import { adyenConfig, adyenAccounts, adyenConfigForMerchant } from "../_shared/adyen.ts";
 import { cardSetupIdFromReference, saveCardFromAdyen, consentText, tokenHint, quoteHasSoftware, cardLabel } from "../_shared/billingCards.ts";
 import { finishSignupForInvoice } from "../_shared/signupFinish.ts";
+import { syncServosPlans } from "../_shared/servosPlan.ts";
 
 const accepted = () => new Response("[accepted]", { status: 200, headers: { "Content-Type": "text/plain" } });
 const retry = (why: string, status = 503) => new Response(why, { status });
@@ -173,6 +174,13 @@ serve(async (req) => {
       // and the thank you page's status check carries on anything this run does not finish.
       if (r.recorded && inv.quote_id && String(r.status) === "paid") {
         const job = finishSignupForInvoice(supabase, inv.id);
+        const rt = (globalThis as any).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(job); else await job;
+      } else if (r.recorded && String(r.status) === "paid") {
+        // Billing warning (4 Dec 2026): a paid invoice clears the site's "overdue" warning in
+        // ServOS now, not at tomorrow's daily run. In the background and never blocking: the
+        // money is recorded, and syncServosPlans never throws. (The sign up path above syncs too.)
+        const job = syncServosPlans(supabase).then((s) => { if (!s.ok) console.error(`adyen-webhook: ServOS billing sync: ${s.error}`); });
         const rt = (globalThis as any).EdgeRuntime;
         if (rt?.waitUntil) rt.waitUntil(job); else await job;
       }

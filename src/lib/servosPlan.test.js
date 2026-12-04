@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planFromLines, planFromName, venuesFromRecurring } from '../../supabase/functions/_shared/servosPlan.ts';
+import { planFromLines, planFromName, venuesFromRecurring, billingByVenue, withBilling } from '../../supabase/functions/_shared/servosPlan.ts';
 
 describe('ServOS plan from the monthly invoice', () => {
   it('reads the plan from the licence name', () => {
@@ -56,5 +56,67 @@ describe('discounts', () => {
   it('a discounted quote line sends what it really charges', () => {
     expect(planFromLines([{ name: 'ServOS Software License - Grow', qty: 1, unit_price: 199, discount: 50, line_total: 149, billing_type: 'monthly' }], 'GBP'))
       .toEqual({ plan: 'growth', extra_devices: 0, hubrise: false, monthly_fee: 149 });
+  });
+});
+
+describe('ServOS billing warning: what each venue owes', () => {
+  const locs = [
+    { id: 'L1', company_id: 'C1', venue_code: 'sv-1012', billing_exempt: false },
+    { id: 'L2', company_id: 'C1', venue_code: 'SV-1013', billing_exempt: false },
+    { id: 'L3', company_id: 'C2', venue_code: 'SV-1014', billing_exempt: true },
+    { id: 'L4', company_id: 'C3', venue_code: 'SV-1015' },
+  ];
+  const inv = (o) => ({ status: 'sent', currency: 'GBP', total: 100, amount_paid: 0, amount_credited: 0, amount_allocated: 0, ...o });
+  const today = '2026-12-04';
+
+  it('the oldest overdue due date and the sum of unpaid balances, per site', () => {
+    const b = billingByVenue(locs, [
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-20', total: 149 }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', total: 99, amount_paid: 40, status: 'partially_paid' }),
+      inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-15', total: 10 }),
+    ], today);
+    expect(b.get('SV-1012')).toEqual({ overdue_since: '2026-11-01', overdue_amount: 208, billing_exempt: false, currency: 'GBP' });
+    expect(b.get('SV-1013').overdue_since).toBe('2026-11-15');
+  });
+  it('not yet due, due today, paid, draft, void and fully credited do not count', () => {
+    const b = billingByVenue(locs, [
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-12-04' }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-12-20' }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', status: 'paid' }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', status: 'draft' }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', status: 'void' }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', amount_credited: 100 }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', amount_paid: 100 }),
+    ], today);
+    expect(b.get('SV-1012')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: false, currency: null });
+  });
+  it('a company invoice with no site counts at each of its sites, never another company', () => {
+    const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: null, due_date: '2026-11-10' })], today);
+    expect(b.get('SV-1012').overdue_since).toBe('2026-11-10');
+    expect(b.get('SV-1013').overdue_since).toBe('2026-11-10');
+    expect(b.get('SV-1015').overdue_since).toBeNull();
+  });
+  it('another site of the same company does not count', () => {
+    const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-10' })], today);
+    expect(b.get('SV-1012').overdue_since).toBeNull();
+  });
+  it('a free of charge site is never overdue', () => {
+    const b = billingByVenue(locs, [inv({ company_id: 'C2', location_id: 'L3', due_date: '2026-10-01' })], today);
+    expect(b.get('SV-1014')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: true, currency: null });
+  });
+  it('only the oldest invoice currency is summed', () => {
+    const b = billingByVenue(locs, [
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', currency: 'USD', total: 349 }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-02', currency: 'GBP', total: 99 }),
+    ], today);
+    expect(b.get('SV-1012')).toMatchObject({ currency: 'USD', overdue_amount: 349 });
+  });
+  it('plan entries carry billing; venues with no plan go in the billing list only', () => {
+    const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-10', total: 50 })], today);
+    const out = withBilling([{ venue_code: 'SV-1012', plan: 'growth' }], b);
+    expect(out.venues).toEqual([{ venue_code: 'SV-1012', plan: 'growth', overdue_since: null, overdue_amount: 0, billing_exempt: false, billing_currency: null }]);
+    expect(out.billing.map((v) => v.venue_code)).toEqual(['SV-1013', 'SV-1014', 'SV-1015']);
+    expect(out.billing[0]).toEqual({ venue_code: 'SV-1013', overdue_since: '2026-11-10', overdue_amount: 50, billing_exempt: false, billing_currency: 'GBP' });
+    expect(out.billing[0].plan).toBeUndefined();
   });
 });
