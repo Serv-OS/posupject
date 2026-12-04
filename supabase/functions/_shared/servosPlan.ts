@@ -116,9 +116,9 @@ const codeOf = (raw: unknown) => {
 export type VenueBilling = { overdue_since: string | null; overdue_amount: number; billing_exempt: boolean; currency: string | null };
 
 /**
- * What each venue owes, by venue code. A venue's bills are its own invoices
- * plus the company's invoices that name no site (as the Back Office Billing
- * page shows them). Overdue = unpaid, a balance left, and the due date before
+ * What each venue owes, by venue code. Only the venue's OWN invoices count
+ * (Peter, 4 Dec 2026: "invoice should be on a site level", every invoice
+ * names its site). An invoice with no site never warns any site. Overdue = unpaid, a balance left, and the due date before
  * today (the same rule as portalInvoice). A free of charge venue owes nothing.
  * Only the oldest overdue invoice's currency is summed, so a total never mixes
  * pounds and dollars.
@@ -130,7 +130,7 @@ export function billingByVenue(locations: any[], invoices: any[], today: string)
     if (!code || !loc?.company_id || out.has(code)) continue;
     const exempt = loc.billing_exempt === true;
     const overdue = exempt ? [] : (invoices || []).filter((i) =>
-      i?.company_id === loc.company_id && (i.location_id === loc.id || !i.location_id)
+      i?.location_id === loc.id
       && UNPAID_STATUSES.includes(String(i.status)) && i.due_date && String(i.due_date).slice(0, 10) < today
       && balanceDue(i) > 0)
       .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));

@@ -90,10 +90,10 @@ describe('ServOS billing warning: what each venue owes', () => {
     ], today);
     expect(b.get('SV-1012')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: false, currency: null });
   });
-  it('a company invoice with no site counts at each of its sites, never another company', () => {
+  it('an invoice with no site warns no site (site level only, Peter 4 Dec 2026)', () => {
     const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: null, due_date: '2026-11-10' })], today);
-    expect(b.get('SV-1012').overdue_since).toBe('2026-11-10');
-    expect(b.get('SV-1013').overdue_since).toBe('2026-11-10');
+    expect(b.get('SV-1012').overdue_since).toBeNull();
+    expect(b.get('SV-1013').overdue_since).toBeNull();
     expect(b.get('SV-1015').overdue_since).toBeNull();
   });
   it('another site of the same company does not count', () => {
