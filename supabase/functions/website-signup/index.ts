@@ -27,7 +27,7 @@ import { finishSignup } from "../_shared/signupFinish.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-customer-ip",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
@@ -101,7 +101,10 @@ async function start(req: Request, body: any) {
     return json({ ...(await status(again.token)), token: again.token });
   }
 
-  const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || null;
+  // The website calls us server to server, so x-forwarded-for can be the website's own address:
+  // it sends the customer's address as x-customer-ip, which we use first when present.
+  const ip = (req.headers.get("x-customer-ip") || "").trim().slice(0, 64)
+    || (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || null;
   if (ip) {
     const hourAgo = new Date(Date.now() - 3600_000).toISOString();
     const { count } = await db.from("website_signups").select("id", { count: "exact", head: true }).eq("ip", ip).gte("created_at", hourAgo);
