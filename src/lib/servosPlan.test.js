@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planFromLines, planFromName, venuesFromRecurring, billingByVenue, withBilling } from '../../supabase/functions/_shared/servosPlan.ts';
+import { planFromLines, planFromName, venuesFromRecurring, billingByVenue, withBilling, payPath, PAY_BASE } from '../../supabase/functions/_shared/servosPlan.ts';
 
 describe('ServOS plan from the monthly invoice', () => {
   it('reads the plan from the licence name', () => {
@@ -75,7 +75,7 @@ describe('ServOS billing warning: what each venue owes', () => {
       inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', total: 99, amount_paid: 40, status: 'partially_paid' }),
       inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-15', total: 10 }),
     ], today);
-    expect(b.get('SV-1012')).toEqual({ overdue_since: '2026-11-01', overdue_amount: 208, billing_exempt: false, currency: 'GBP' });
+    expect(b.get('SV-1012')).toEqual({ overdue_since: '2026-11-01', overdue_amount: 208, billing_exempt: false, currency: 'GBP', pay_path: null });
     expect(b.get('SV-1013').overdue_since).toBe('2026-11-15');
   });
   it('not yet due, due today, paid, draft, void and fully credited do not count', () => {
@@ -88,7 +88,7 @@ describe('ServOS billing warning: what each venue owes', () => {
       inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', amount_credited: 100 }),
       inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', amount_paid: 100 }),
     ], today);
-    expect(b.get('SV-1012')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: false, currency: null });
+    expect(b.get('SV-1012')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: false, currency: null, pay_path: null });
   });
   it('an invoice with no site warns no site (site level only, Peter 4 Dec 2026)', () => {
     const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: null, due_date: '2026-11-10' })], today);
@@ -102,7 +102,7 @@ describe('ServOS billing warning: what each venue owes', () => {
   });
   it('a free of charge site is never overdue', () => {
     const b = billingByVenue(locs, [inv({ company_id: 'C2', location_id: 'L3', due_date: '2026-10-01' })], today);
-    expect(b.get('SV-1014')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: true, currency: null });
+    expect(b.get('SV-1014')).toEqual({ overdue_since: null, overdue_amount: 0, billing_exempt: true, currency: null, pay_path: null });
   });
   it('only the oldest invoice currency is summed', () => {
     const b = billingByVenue(locs, [
@@ -114,9 +114,30 @@ describe('ServOS billing warning: what each venue owes', () => {
   it('plan entries carry billing; venues with no plan go in the billing list only', () => {
     const b = billingByVenue(locs, [inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-10', total: 50 })], today);
     const out = withBilling([{ venue_code: 'SV-1012', plan: 'growth' }], b);
-    expect(out.venues).toEqual([{ venue_code: 'SV-1012', plan: 'growth', overdue_since: null, overdue_amount: 0, billing_exempt: false, billing_currency: null }]);
+    expect(out.venues).toEqual([{ venue_code: 'SV-1012', plan: 'growth', overdue_since: null, overdue_amount: 0, billing_exempt: false, billing_currency: null, pay_url: null }]);
     expect(out.billing.map((v) => v.venue_code)).toEqual(['SV-1013', 'SV-1014', 'SV-1015']);
-    expect(out.billing[0]).toEqual({ venue_code: 'SV-1013', overdue_since: '2026-11-10', overdue_amount: 50, billing_exempt: false, billing_currency: 'GBP' });
+    expect(out.billing[0]).toEqual({ venue_code: 'SV-1013', overdue_since: '2026-11-10', overdue_amount: 50, billing_exempt: false, billing_currency: 'GBP', pay_url: null });
     expect(out.billing[0].plan).toBeUndefined();
+  });
+  it('pay_url: the public page of the oldest overdue invoice (billing pause, 4 Dec 2026)', () => {
+    const T1 = '0123456789abcdef0123456789abcdef', T2 = 'fedcba9876543210fedcba9876543210';
+    const b = billingByVenue(locs, [
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-20', public_token: T2 }),
+      inv({ company_id: 'C1', location_id: 'L1', due_date: '2026-11-01', public_token: T1 }),
+      inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-01', public_token: null }),
+      inv({ company_id: 'C1', location_id: 'L2', due_date: '2026-11-05', public_token: T2 }),
+    ], today);
+    expect(b.get('SV-1012').pay_path).toBe(`/i/${T1}`);
+    // the oldest has no page: the next oldest that has one
+    expect(b.get('SV-1013').pay_path).toBe(`/i/${T2}`);
+    const out = withBilling([{ venue_code: 'SV-1012', plan: 'growth' }], b);
+    expect(out.venues[0].pay_url).toBe(`${PAY_BASE}/i/${T1}`);
+    expect(withBilling([], b, 'https://billing.serv-os.app/').billing.find((v) => v.venue_code === 'SV-1013').pay_url).toBe(`https://billing.serv-os.app/i/${T2}`);
+    // nothing overdue = no link
+    expect(withBilling([], b).billing.find((v) => v.venue_code === 'SV-1015').pay_url).toBeNull();
+    // never a CRM staff page and never an odd token
+    expect(PAY_BASE.startsWith('https://')).toBe(true);
+    for (const bad of [null, '', 'short', 'has space in it ok', '../../admin', 'a'.repeat(200)]) expect(payPath({ public_token: bad })).toBeNull();
+    expect(payPath({ public_token: T1 })).toBe(`/i/${T1}`);
   });
 });

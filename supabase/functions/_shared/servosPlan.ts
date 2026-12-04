@@ -20,6 +20,14 @@
 // billing_exempt the CRM's "free of charge" switch. A venue with no licence
 // line still gets these, in the separate `billing` list, which ServOS reads
 // without touching the plan (an older ServOS ignores that list altogether).
+//
+// Billing pause (parts 2 and 3, 4 Dec 2026): each venue also carries pay_url,
+// the PUBLIC pay page (/i/<token>, no login) of its oldest overdue invoice, on
+// the same address the Back Office Billing page links to (SERVOS_LINK_BASE).
+// ServOS shows it as Pay now and a QR code on the pause screen, and only
+// accepts https links on the CRM's own addresses. Paying there goes through
+// invoice-checkout and the Adyen webhook, which sends this sync again at once,
+// so the site unpauses by itself.
 
 import { balanceDue } from "./invoiceEmail.ts";
 
@@ -113,7 +121,16 @@ const codeOf = (raw: unknown) => {
   return /^[A-Z]{1,6}-?[0-9]{1,10}$/.test(c) ? c : "";
 };
 
-export type VenueBilling = { overdue_since: string | null; overdue_amount: number; billing_exempt: boolean; currency: string | null };
+export type VenueBilling = { overdue_since: string | null; overdue_amount: number; billing_exempt: boolean; currency: string | null; pay_path: string | null };
+
+/** "/i/<token>" for an invoice's public page, or null when it has no usable token. */
+export function payPath(inv: any): string | null {
+  const t = String(inv?.public_token ?? "").trim();
+  return /^[A-Za-z0-9_-]{8,128}$/.test(t) ? `/i/${t}` : null;
+}
+
+/** The default address of the CRM's public pages (as servos-billing). */
+export const PAY_BASE = "https://posupject.vercel.app";
 
 /**
  * What each venue owes, by venue code. Only the venue's OWN invoices count
@@ -134,18 +151,25 @@ export function billingByVenue(locations: any[], invoices: any[], today: string)
       && UNPAID_STATUSES.includes(String(i.status)) && i.due_date && String(i.due_date).slice(0, 10) < today
       && balanceDue(i) > 0)
       .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
-    if (!overdue.length) { out.set(code, { overdue_since: null, overdue_amount: 0, billing_exempt: exempt, currency: null }); continue; }
+    if (!overdue.length) { out.set(code, { overdue_since: null, overdue_amount: 0, billing_exempt: exempt, currency: null, pay_path: null }); continue; }
     const currency = String(overdue[0].currency || "GBP").toUpperCase();
-    const pennies = overdue.filter((i) => String(i.currency || "GBP").toUpperCase() === currency)
-      .reduce((n, i) => n + Math.round(balanceDue(i) * 100), 0);
-    out.set(code, { overdue_since: String(overdue[0].due_date).slice(0, 10), overdue_amount: pennies / 100, billing_exempt: false, currency });
+    const same = overdue.filter((i) => String(i.currency || "GBP").toUpperCase() === currency);
+    const pennies = same.reduce((n, i) => n + Math.round(balanceDue(i) * 100), 0);
+    // The oldest overdue invoice's page (the next oldest with a page, if it has none).
+    const pay_path = same.map(payPath).find(Boolean) ?? null;
+    out.set(code, { overdue_since: String(overdue[0].due_date).slice(0, 10), overdue_amount: pennies / 100, billing_exempt: false, currency, pay_path });
   }
   return out;
 }
 
-/** Plan entries carry their venue's billing fields; venues with no plan entry go in `billing`. */
-export function withBilling(venues: any[], billing: Map<string, VenueBilling>): { venues: any[]; billing: any[] } {
-  const fields = (b: VenueBilling) => ({ overdue_since: b.overdue_since, overdue_amount: b.overdue_amount, billing_exempt: b.billing_exempt, billing_currency: b.currency });
+/** Plan entries carry their venue's billing fields; venues with no plan entry go in `billing`.
+ *  base = the address of the CRM's public pages (pay_url = base + /i/<token>). */
+export function withBilling(venues: any[], billing: Map<string, VenueBilling>, base: string = PAY_BASE): { venues: any[]; billing: any[] } {
+  const root = String(base || PAY_BASE).replace(/\/+$/, "");
+  const fields = (b: VenueBilling) => ({
+    overdue_since: b.overdue_since, overdue_amount: b.overdue_amount, billing_exempt: b.billing_exempt, billing_currency: b.currency,
+    pay_url: b.overdue_since && b.pay_path ? `${root}${b.pay_path}` : null,
+  });
   const out = (venues || []).map((v) => { const b = billing.get(v.venue_code); return b ? { ...v, ...fields(b) } : v; });
   const done = new Set(out.map((v) => v.venue_code));
   const only: any[] = [];
@@ -164,7 +188,7 @@ async function readBilling(supabase: any): Promise<Map<string, VenueBilling>> {
   // A page at a time: the API returns at most 1000 rows per read.
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("invoices")
-      .select("id, company_id, location_id, status, due_date, total, amount_paid, amount_credited, amount_allocated, currency")
+      .select("id, company_id, location_id, status, due_date, total, amount_paid, amount_credited, amount_allocated, currency, public_token")
       .in("status", UNPAID_STATUSES).lt("due_date", today).order("id", { ascending: true }).range(from, from + 999);
     if (error) throw new Error(`invoices: ${error.message}`);
     invoices.push(...(data || []));
@@ -192,7 +216,7 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
     // ServOS keeps its last word and lets it go stale (it then shows nothing).
     let billing: Map<string, VenueBilling> = new Map();
     try { billing = await readBilling(supabase); } catch (e) { console.error(`servosPlan: billing not read: ${(e as Error).message}`); }
-    const { venues, billing: billingOnly } = withBilling(planned, billing);
+    const { venues, billing: billingOnly } = withBilling(planned, billing, Deno.env.get("SERVOS_LINK_BASE") || PAY_BASE);
     const res = await fetch(SERVOS_URL(), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-servos-billing-secret": secret },
