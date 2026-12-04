@@ -12,6 +12,16 @@
 // products. Lines naming extra or additional devices count devices; a HubRise
 // line switches HubRise on. A venue with no licence line sends nothing, so
 // ServOS keeps whatever it has.
+//
+// Billing warning (part 1, 4 Dec 2026): each venue also carries what it owes,
+// so ServOS can warn the site's staff before it pauses (14 days after an
+// invoice goes overdue). overdue_since is the due date of the oldest unpaid
+// overdue invoice, overdue_amount the unpaid balance of every overdue invoice,
+// billing_exempt the CRM's "free of charge" switch. A venue with no licence
+// line still gets these, in the separate `billing` list, which ServOS reads
+// without touching the plan (an older ServOS ignores that list altogether).
+
+import { balanceDue } from "./invoiceEmail.ts";
 
 export type PlanKey = "starter" | "growth" | "scale";
 
@@ -94,7 +104,74 @@ export function venuesFromRecurring(rows: any[], wonQuotes: any[] = []): any[] {
   return out;
 }
 
+// Unpaid statuses a venue can be overdue on: what the Back Office Billing page
+// (servos-billing, _shared/portal.ts) shows as open, never a draft or a void.
+export const UNPAID_STATUSES = ["sent", "viewed", "partially_paid", "overdue"];
+
+const codeOf = (raw: unknown) => {
+  const c = String(raw ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  return /^[A-Z]{1,6}-?[0-9]{1,10}$/.test(c) ? c : "";
+};
+
+export type VenueBilling = { overdue_since: string | null; overdue_amount: number; billing_exempt: boolean; currency: string | null };
+
+/**
+ * What each venue owes, by venue code. Only the venue's OWN invoices count
+ * (Peter, 4 Dec 2026: "invoice should be on a site level", every invoice
+ * names its site). An invoice with no site never warns any site. Overdue = unpaid, a balance left, and the due date before
+ * today (the same rule as portalInvoice). A free of charge venue owes nothing.
+ * Only the oldest overdue invoice's currency is summed, so a total never mixes
+ * pounds and dollars.
+ */
+export function billingByVenue(locations: any[], invoices: any[], today: string): Map<string, VenueBilling> {
+  const out = new Map<string, VenueBilling>();
+  for (const loc of locations || []) {
+    const code = codeOf(loc?.venue_code);
+    if (!code || !loc?.company_id || out.has(code)) continue;
+    const exempt = loc.billing_exempt === true;
+    const overdue = exempt ? [] : (invoices || []).filter((i) =>
+      i?.location_id === loc.id
+      && UNPAID_STATUSES.includes(String(i.status)) && i.due_date && String(i.due_date).slice(0, 10) < today
+      && balanceDue(i) > 0)
+      .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+    if (!overdue.length) { out.set(code, { overdue_since: null, overdue_amount: 0, billing_exempt: exempt, currency: null }); continue; }
+    const currency = String(overdue[0].currency || "GBP").toUpperCase();
+    const pennies = overdue.filter((i) => String(i.currency || "GBP").toUpperCase() === currency)
+      .reduce((n, i) => n + Math.round(balanceDue(i) * 100), 0);
+    out.set(code, { overdue_since: String(overdue[0].due_date).slice(0, 10), overdue_amount: pennies / 100, billing_exempt: false, currency });
+  }
+  return out;
+}
+
+/** Plan entries carry their venue's billing fields; venues with no plan entry go in `billing`. */
+export function withBilling(venues: any[], billing: Map<string, VenueBilling>): { venues: any[]; billing: any[] } {
+  const fields = (b: VenueBilling) => ({ overdue_since: b.overdue_since, overdue_amount: b.overdue_amount, billing_exempt: b.billing_exempt, billing_currency: b.currency });
+  const out = (venues || []).map((v) => { const b = billing.get(v.venue_code); return b ? { ...v, ...fields(b) } : v; });
+  const done = new Set(out.map((v) => v.venue_code));
+  const only: any[] = [];
+  for (const [code, b] of billing) if (!done.has(code)) only.push({ venue_code: code, ...fields(b) });
+  return { venues: out, billing: only };
+}
+
 const SERVOS_URL = () => Deno.env.get("SERVOS_PLAN_URL") || "https://tbetcegmszzotrwdtqhi.supabase.co/functions/v1/payments-admin";
+
+/** Every venue's locations row and every unpaid invoice already past its due date. Throws on a read error. */
+async function readBilling(supabase: any): Promise<Map<string, VenueBilling>> {
+  const today = new Date().toISOString().slice(0, 10);
+  const { data: locs, error: lErr } = await supabase.from("locations").select("id, company_id, venue_code, billing_exempt").not("venue_code", "is", null);
+  if (lErr) throw new Error(`locations: ${lErr.message}`);
+  const invoices: any[] = [];
+  // A page at a time: the API returns at most 1000 rows per read.
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("invoices")
+      .select("id, company_id, location_id, status, due_date, total, amount_paid, amount_credited, amount_allocated, currency")
+      .in("status", UNPAID_STATUSES).lt("due_date", today).order("id", { ascending: true }).range(from, from + 999);
+    if (error) throw new Error(`invoices: ${error.message}`);
+    invoices.push(...(data || []));
+    if (!data || data.length < 1000 || from > 50000) break;
+  }
+  return billingByVenue(locs || [], invoices, today);
+}
 
 /** Read every active monthly invoice and send the plans to ServOS. Never throws. */
 export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sent: number; results?: any[]; error?: string }> {
@@ -108,14 +185,19 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
       .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, discount, line_total, billing_type)")
       .in("status", ["won", "paid"]);
     if (qErr) return { ok: false, sent: 0, error: qErr.message };
-    const venues = venuesFromRecurring(data || [], won || []);
+    const planned = venuesFromRecurring(data || [], won || []);
     // Never send an empty "complete" list: ServOS would set every fee to 0.
-    if (!venues.length) return { ok: true, sent: 0, results: [] };
+    if (!planned.length) return { ok: true, sent: 0, results: [] };
+    // What each venue owes. A failed read sends the plans without billing, so
+    // ServOS keeps its last word and lets it go stale (it then shows nothing).
+    let billing: Map<string, VenueBilling> = new Map();
+    try { billing = await readBilling(supabase); } catch (e) { console.error(`servosPlan: billing not read: ${(e as Error).message}`); }
+    const { venues, billing: billingOnly } = withBilling(planned, billing);
     const res = await fetch(SERVOS_URL(), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-servos-billing-secret": secret },
       // complete: this is every venue the CRM bills; ServOS sets the rest to 0.
-      body: JSON.stringify({ action: "crm_plan_sync", venues, complete: true }),
+      body: JSON.stringify({ action: "crm_plan_sync", venues, billing: billingOnly, complete: true }),
     });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, sent: venues.length, error: j?.error || `HTTP ${res.status}` };
