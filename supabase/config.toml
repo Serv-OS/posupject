@@ -2,6 +2,9 @@ project_id = "yuevuqvldtmjwwzjrddo"
 
 # CI mirrors deployed JWT posture. Listed = public (no JWT: webhooks/cron/
 # public links). Unlisted functions default to verify_jwt=true (authenticated).
+# The customer has no login: the HMAC token in the link is the authority.
+[functions.ticket-upload]
+verify_jwt = false
 [functions.card-setup]
 verify_jwt = false
 [functions.credit-note-public]
