@@ -7,7 +7,7 @@ describe('billing.serv-os.app shows customer pages only', () => {
     expect(customerHostRedirect('billing.serv-os.app', '/bank/callback')).toBe('/account');
   });
   it('customer pages stay', () => {
-    for (const p of ['/account', '/i/abc', '/q/abc', '/c/abc', '/card/abc', '/f/form', '/book/x', '/onboarding/t']) {
+    for (const p of ['/account', '/i/abc', '/q/abc', '/c/abc', '/card/abc', '/f/form', '/book/x', '/onboarding/t', '/u/tok.sig']) {
       expect(customerHostRedirect('billing.serv-os.app', p)).toBeNull();
     }
   });

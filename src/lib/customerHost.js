@@ -5,7 +5,7 @@
 // Peter, 1 Dec 2026: "they both take you to the same place, isn't one supposed
 // to be the customer portal?"
 export const CUSTOMER_HOSTS = ['billing.serv-os.app'];
-const CUSTOMER_PATH = /^\/(account\/?$|i\/|q\/|c\/|card\/|f\/|book\/|onboarding\/)/;
+const CUSTOMER_PATH = /^\/(account\/?$|i\/|q\/|c\/|card\/|f\/|book\/|onboarding\/|u\/)/;
 
 /** Where to send this page instead, or null to show it. */
 export function customerHostRedirect(host, path) {

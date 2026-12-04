@@ -7,6 +7,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { storeAttachment } from "../_shared/attachments.ts";
+import { uploadToken, uploadUrl, replyWithUpload } from "../_shared/uploadLink.ts";
+import { customerUrl } from "../_shared/customerUrl.ts";
 import { isOpenNow } from "../_shared/hours.ts";
 import { phoneVariants } from "../_shared/phone.ts";
 import { loadRegions, regionForTwilioNumber, effective } from "../_shared/region.ts";
@@ -242,10 +244,17 @@ serve(async (req) => {
       const afterHours = !isOpenNow(vs) && vs?.after_hours_sms_message;
       const template = afterHours ? vs.after_hours_sms_message : vs?.auto_reply_sms_message;
       if (settingsRow?.auto_reply_sms_enabled && template) {
-        const reply = template
+        let reply = template
           .replace(/\{\{\s*contact_name\s*\}\}/g, contactName || "there")
           .replace(/\{\{\s*ticket_number\s*\}\}/g, ticketNumber ? `#${ticketNumber}` : "")
           .trim();
+        // A photo cannot be texted to the UK number, so the reply carries a
+        // link that puts one on this ticket instead. {{upload_link}} in the
+        // template places it; otherwise it is added on the end.
+        if (ticketId) {
+          const token = await uploadToken(ticketId, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+          reply = replyWithUpload(reply, uploadUrl(customerUrl(), token));
+        }
         // Log the auto-reply as an outbound activity
         if (ticketId) {
           await supabase.from("crm_activities").insert({
