@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { planFromLines, planFromName, venuesFromRecurring, billingByVenue, withBilling, payPath, PAY_BASE } from '../../supabase/functions/_shared/servosPlan.ts';
 
@@ -131,12 +132,14 @@ describe('ServOS billing warning: what each venue owes', () => {
     // the oldest has no page: the next oldest that has one
     expect(b.get('SV-1013').pay_path).toBe(`/i/${T2}`);
     const out = withBilling([{ venue_code: 'SV-1012', plan: 'growth' }], b);
-    expect(out.venues[0].pay_url).toBe(`${PAY_BASE}/i/${T1}`);
-    expect(withBilling([], b, 'https://billing.serv-os.app/').billing.find((v) => v.venue_code === 'SV-1013').pay_url).toBe(`https://billing.serv-os.app/i/${T2}`);
+    expect(out.venues[0].pay_url).toBe(`https://billing.serv-os.app/i/${T1}`);
+    expect(withBilling([], b).billing.find((v) => v.venue_code === 'SV-1013').pay_url).toBe(`https://billing.serv-os.app/i/${T2}`);
     // nothing overdue = no link
     expect(withBilling([], b).billing.find((v) => v.venue_code === 'SV-1015').pay_url).toBeNull();
-    // never a CRM staff page and never an odd token
-    expect(PAY_BASE.startsWith('https://')).toBe(true);
+    // the customer address only: never posupject.vercel.app or the staff address, never an odd token
+    expect(PAY_BASE).toBe('https://billing.serv-os.app');
+    const src = readFileSync(new URL('../../supabase/functions/_shared/servosPlan.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/SERVOS_LINK_BASE/);
     for (const bad of [null, '', 'short', 'has space in it ok', '../../admin', 'a'.repeat(200)]) expect(payPath({ public_token: bad })).toBeNull();
     expect(payPath({ public_token: T1 })).toBe(`/i/${T1}`);
   });

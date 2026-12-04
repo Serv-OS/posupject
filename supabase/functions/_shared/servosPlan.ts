@@ -23,7 +23,8 @@
 //
 // Billing pause (parts 2 and 3, 4 Dec 2026): each venue also carries pay_url,
 // the PUBLIC pay page (/i/<token>, no login) of its oldest overdue invoice, on
-// the same address the Back Office Billing page links to (SERVOS_LINK_BASE).
+// the customer address billing.serv-os.app (customerHost.js serves /i/ there),
+// never posupject.vercel.app or the staff address crm.serv-os.app.
 // ServOS shows it as Pay now and a QR code on the pause screen, and only
 // accepts https links on the CRM's own addresses. Paying there goes through
 // invoice-checkout and the Adyen webhook, which sends this sync again at once,
@@ -129,8 +130,8 @@ export function payPath(inv: any): string | null {
   return /^[A-Za-z0-9_-]{8,128}$/.test(t) ? `/i/${t}` : null;
 }
 
-/** The default address of the CRM's public pages (as servos-billing). */
-export const PAY_BASE = "https://posupject.vercel.app";
+/** The customer address of the CRM's public pages. Pay links always use it. */
+export const PAY_BASE = "https://billing.serv-os.app";
 
 /**
  * What each venue owes, by venue code. Only the venue's OWN invoices count
@@ -163,9 +164,9 @@ export function billingByVenue(locations: any[], invoices: any[], today: string)
 }
 
 /** Plan entries carry their venue's billing fields; venues with no plan entry go in `billing`.
- *  base = the address of the CRM's public pages (pay_url = base + /i/<token>). */
-export function withBilling(venues: any[], billing: Map<string, VenueBilling>, base: string = PAY_BASE): { venues: any[]; billing: any[] } {
-  const root = String(base || PAY_BASE).replace(/\/+$/, "");
+ *  pay_url = https://billing.serv-os.app/i/<token> (the customer address only). */
+export function withBilling(venues: any[], billing: Map<string, VenueBilling>): { venues: any[]; billing: any[] } {
+  const root = PAY_BASE;
   const fields = (b: VenueBilling) => ({
     overdue_since: b.overdue_since, overdue_amount: b.overdue_amount, billing_exempt: b.billing_exempt, billing_currency: b.currency,
     pay_url: b.overdue_since && b.pay_path ? `${root}${b.pay_path}` : null,
@@ -216,7 +217,7 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
     // ServOS keeps its last word and lets it go stale (it then shows nothing).
     let billing: Map<string, VenueBilling> = new Map();
     try { billing = await readBilling(supabase); } catch (e) { console.error(`servosPlan: billing not read: ${(e as Error).message}`); }
-    const { venues, billing: billingOnly } = withBilling(planned, billing, Deno.env.get("SERVOS_LINK_BASE") || PAY_BASE);
+    const { venues, billing: billingOnly } = withBilling(planned, billing);
     const res = await fetch(SERVOS_URL(), {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-servos-billing-secret": secret },
