@@ -96,3 +96,59 @@ describe('catalogue', () => {
     expect(c.find((x) => x.key === 'hw_old')).toBeUndefined();
   });
 });
+
+describe('displays count (4 Dec 2026)', () => {
+  it('each customer facing display and each order ready display is a device', () => {
+    expect(deviceCount({ pos: 2, cfd: 1 })).toBe(3);
+    expect(deviceCount({ pos: 1, order_screens: 2, menu_boards: 1 })).toBe(4);
+  });
+  it('never counts more customer displays than POS', () => {
+    expect(deviceCount({ pos: 1, cfd: 5 })).toBe(2);
+    expect(deviceCount({ cfd: 3 })).toBe(0);
+  });
+  it('displays push a site past its plan', () => {
+    const r = priceOrder('GBP', P, { sites: [site({ devices: { pos: 2, cfd: 1, order_screens: 1 } })] }, UK);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/4 devices is more than the plan allows \(3\)/);
+  });
+});
+
+describe('add ons (4 Dec 2026)', () => {
+  it('without CRM products, uses the agreed price: delivery apps £51, customer app £39', () => {
+    const r = priceOrder('GBP', P, { sites: [site({ addons: { delivery_apps: true, custom_app: true } })] }, UK);
+    expect(r.ok).toBe(true);
+    const co = r.companies[0];
+    const d = co.lines.find((l) => l.signup_key === 'delivery_apps');
+    const a = co.lines.find((l) => l.signup_key === 'custom_app');
+    expect(d).toMatchObject({ unit_price: 51, billing_type: 'monthly', product_id: null, fallback_price: true, first_month: true, category: 'saas' });
+    expect(a.unit_price).toBe(39);
+    expect(co.monthly).toBe(99 + 51 + 39);
+    expect(co.first.subtotal).toBe(99 + 51 + 39 + 918);
+  });
+  it('US agreed prices: $90 and $59', () => {
+    const r = priceOrder('USD', P, { sites: [site({ hardware: {}, addons: { delivery_apps: true, custom_app: true } })] }, () => 0);
+    expect(r.companies[0].monthly).toBe(149 + 90 + 59);
+  });
+  it('the CRM product price wins once Peter adds it', () => {
+    const withProducts = [...P,
+      { id: 'a1', signup_key: 'delivery_apps', name: 'Delivery apps', category: 'saas', billing_type: 'monthly', default_price: 55, default_price_usd: 95 },
+    ];
+    const r = priceOrder('GBP', withProducts, { sites: [site({ addons: { delivery_apps: true } })] }, UK);
+    const d = r.companies[0].lines.find((l) => l.signup_key === 'delivery_apps');
+    expect(d).toMatchObject({ unit_price: 55, product_id: 'a1', fallback_price: false });
+  });
+  it('delivery apps per site, the customer app once for the whole sign up', () => {
+    const r = priceOrder('GBP', P, { sites: [
+      site({ addons: { delivery_apps: true, custom_app: true } }),
+      site({ key: 'b', name: 'York', addons: { delivery_apps: true, custom_app: true } }),
+    ] }, UK);
+    const lines = r.companies[0].lines;
+    expect(lines.filter((l) => l.signup_key === 'delivery_apps').length).toBe(2);
+    expect(lines.filter((l) => l.signup_key === 'custom_app').length).toBe(1);
+    expect(lines.find((l) => l.signup_key === 'delivery_apps' && l.site_key === 'b').name).toBe('Delivery apps link (York)');
+  });
+  it('only a ticked add on is charged', () => {
+    const r = priceOrder('GBP', P, { sites: [site({ addons: { delivery_apps: 'yes', custom_app: false } })] }, UK);
+    expect(r.companies[0].lines.some((l) => l.addon)).toBe(false);
+  });
+});

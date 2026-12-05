@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasNetworkKit, validateStart, siteTimezone, nextBill, regionToday, packAnswers, companyDetails, signupAllowed, siteMonthly, US_STATE_TZ } from '../../supabase/functions/_shared/signupFlow.js';
+import { hasNetworkKit, validateStart, callNote, cleanAddons, textList, siteTimezone, nextBill, regionToday, packAnswers, companyDetails, signupAllowed, siteMonthly, US_STATE_TZ } from '../../supabase/functions/_shared/signupFlow.js';
 
 const good = (o = {}) => ({
   request_id: 'req_12345678', currency: 'GBP', accept_terms: true,
@@ -120,5 +120,30 @@ describe('internet', () => {
     const co = { type: 'Organisation', legal_name: 'X Ltd', address: 'a' };
     expect(packAnswers(co, { name: 'S', hardware: {} }, { first_name: 'a', last_name: 'b' }, 'GBP').site_readiness).toEqual({ network_by_us: 'No' });
     expect(packAnswers(co, { name: 'S', hardware: { hw_4g_backup: 1 } }, { first_name: 'a', last_name: 'b' }, 'GBP').site_readiness).toEqual({ network_by_us: 'Yes' });
+  });
+});
+
+describe('Not sure and add ons (4 Dec 2026)', () => {
+  it('carries needs_call and the Not sure questions', () => {
+    const r = validateStart(good({ needs_call: true, unsure: ['delivery apps', 'broadband', 7, ''] }));
+    expect(r.value.needs_call).toBe(true);
+    expect(r.value.unsure).toEqual(['delivery apps', 'broadband']);
+    expect(validateStart(good()).value.needs_call).toBe(false);
+    expect(validateStart(good({ unsure: ['loyalty'] })).value.needs_call).toBe(true);
+  });
+  it('keeps only the add ons we sell, and the delivery apps chosen', () => {
+    const s = good();
+    s.sites[0].addons = { delivery_apps: true, custom_app: 'yes', free_stuff: true };
+    s.sites[0].delivery_apps = ['Uber Eats', { x: 1 }, 'Deliveroo'];
+    const v = validateStart(s).value.sites[0];
+    expect(v.addons).toEqual({ delivery_apps: true });
+    expect(v.delivery_apps).toEqual(['Uber Eats', 'Deliveroo']);
+    expect(cleanAddons(null)).toEqual({});
+    expect(textList('x')).toEqual([]);
+  });
+  it('the call note staff see', () => {
+    expect(callNote(false, [])).toBe('');
+    expect(callNote(true, [])).toBe('NEEDS A CALL.');
+    expect(callNote(false, ['broadband', 'loyalty'])).toBe('NEEDS A CALL. Not sure about: broadband, loyalty.');
   });
 });
