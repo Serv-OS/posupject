@@ -11,6 +11,11 @@
 //   status     { token }                    which companies have paid; also carries on the finish
 //                                           (_shared/signupFinish.ts) if the webhook's run stopped half way.
 //
+// "Not sure" (4 Dec 2026): when the customer answered Not sure anywhere (needs_call, unsure), every
+// company's deal, quote and activity note start with NEEDS A CALL and the questions, and a P1 task
+// "Call ..." is made on the company for today, so staff see it.
+// Add ons (4 Dec 2026): delivery apps and the customer app are monthly lines priced in priceOrder.
+//
 // Spam: reCAPTCHA when RECAPTCHA_SECRET_KEY is set, and at most 5 sign ups an hour from one address.
 // Card payments need the account for the currency with cards saving on (cardsOn): until then (US today)
 // the sign up is saved as "needs_contact" and the team calls the customer.
@@ -22,7 +27,7 @@ import { shopperReferenceFor, cardsOn } from "../_shared/billingCards.ts";
 import { lookupUsTax } from "../_shared/usTaxRate.ts";
 import { usLineTaxRate } from "../_shared/usTax.js";
 import { priceOrder, catalogueFor, companyKeyOf, round2 } from "../_shared/signupOrder.js";
-import { validateStart, companyDetails, signupAllowed, siteMonthly, regionToday } from "../_shared/signupFlow.js";
+import { validateStart, companyDetails, signupAllowed, siteMonthly, regionToday, callNote } from "../_shared/signupFlow.js";
 import { finishSignup } from "../_shared/signupFinish.ts";
 
 const cors = {
@@ -192,6 +197,7 @@ async function createCompany(s: any, co: any, contactId: string, row: any, takeC
   const d = companyDetails(s, co.key) || s.company;
   const country = s.currency === "USD" ? "US" : "GB";
   const ownerName = `${s.owner.first_name} ${s.owner.last_name}`;
+  const call = callNote(s.needs_call, s.unsure);
   const company = must(await db.from("companies").insert({
     name: d.legal_name, address: d.address, city: d.city || null, postcode: d.postcode || null, country,
     website: d.website || null, email: s.owner.email, phone: s.owner.phone,
@@ -221,15 +227,21 @@ async function createCompany(s: any, co: any, contactId: string, row: any, takeC
   const deal = must(await db.from("deals").insert({
     company_id: company.id, name: `${d.legal_name} · website sign up`, stage: "proposal_sent",
     value: co.first.total, currency: s.currency, source: "website",
-    saas_arr: round2(co.monthly * 12), notes: `Signed up on the website on ${today}.`,
+    saas_arr: round2(co.monthly * 12), notes: [call, `Signed up on the website on ${today}.`].filter(Boolean).join("\n"),
   }).select("id").single(), "deal");
   await db.from("associations").insert([
     { from_type: "deal", from_id: deal.id, to_type: "contact", to_id: contactId, label: "primary_contact" },
     ...sites.map((x) => ({ from_type: "deal", from_id: deal.id, to_type: "location", to_id: x.location_id, label: "affected_location" })),
   ]);
 
+  const fallbackAddons = co.lines.filter((l: any) => l.addon && l.fallback_price);
+  const deliveryApps = s.sites.filter((x: any) => co.siteKeys.includes(x.key) && x.addons?.delivery_apps)
+    .map((x: any) => `${x.name}: ${(x.delivery_apps || []).join(", ") || "apps not chosen"}`);
   const notes = [
+    call,
     "Signed up on the website.",
+    deliveryApps.length ? `Delivery apps wanted (UrbanPiper): ${deliveryApps.join("; ")}.` : "",
+    fallbackAddons.length ? `Add on priced at the website's agreed price (no CRM product yet): ${fallbackAddons.map((l: any) => l.base_name).join(", ")}.` : "",
     co.financed > 0 ? `Hardware paid over time (${co.financed.toFixed(2)} ${s.currency}): an extra % on card payments until paid off. Not on today's invoice.` : "",
     co.toConfirm.length ? `Price to confirm (not charged): ${co.toConfirm.map((t: any) => `${t.qty} x ${t.name}`).join(", ")}.` : "",
   ].filter(Boolean).join("\n");
@@ -292,13 +304,22 @@ async function createCompany(s: any, co: any, contactId: string, row: any, takeC
 
   await db.from("crm_activities").insert({
     type: "note", subject_type: "company", subject_id: company.id, contact_id: contactId, is_internal: true,
-    subject: "Signed up on the website",
+    subject: call ? "Signed up on the website: needs a call" : "Signed up on the website",
     body: `${ownerName} signed up ${sites.length} site${sites.length > 1 ? "s" : ""} (${sites.map((x) => x.name).join(", ")}). `
       + `Today ${co.first.total.toFixed(2)} ${s.currency}, then ${co.monthly.toFixed(2)} a month. `
       + (payUrl ? "Waiting for the card payment." : "Card payments are not open for this currency yet: call them to take payment.")
-      + (notes.includes("\n") ? `\n${notes.split("\n").slice(1).join("\n")}` : ""),
-    channel_metadata: { kind: "website_signup", signup_id: row.id },
+      + (notes.split("\n").filter((x: string) => x !== "Signed up on the website.").length ? `\n${notes.split("\n").filter((x: string) => x !== "Signed up on the website.").join("\n")}` : ""),
+    channel_metadata: { kind: "website_signup", signup_id: row.id, needs_call: !!call, unsure: s.unsure || [] },
   });
+  if (call) {
+    // A task staff see in their list. Never stops the sign up if it cannot be made.
+    const { error: tErr } = await db.from("tasks").insert({
+      title: `Call ${ownerName} (${d.legal_name}): website sign up`.slice(0, 120),
+      description: `${call}\nThey signed up on the website on ${today}. Talk the Not sure answers through with them.`,
+      priority: "P1", status: "todo", subject_type: "company", subject_id: company.id, due_date: today,
+    });
+    if (tErr) console.error(`website-signup call task: ${tErr.message}`);
+  }
 
   return {
     key: co.key, name: d.legal_name, currency: s.currency,

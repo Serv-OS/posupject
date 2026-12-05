@@ -11,7 +11,10 @@
 //   sites           [{ key, name, address, city, postcode, state, venue_type,
 //                      company: 'main' | 'new' | 'site:<key>', co: { ...company fields } when 'new',
 //                      menu: 'msm' | 'copy' | 'own',
-//                      plan_key, setup_key, devices: {...}, hardware: { hw_pos: 2, ... } }]
+//                      plan_key, setup_key, devices: {...}, hardware: { hw_pos: 2, ... },
+//                      addons: { delivery_apps: true, custom_app: true }, delivery_apps: ['Uber Eats', ...] }]
+//   needs_call      true when any answer was "Not sure" (4 Dec 2026): staff call them
+//   unsure          the questions answered "Not sure", in plain words
 
 import { MAX_SITES } from './signupOrder.js';
 
@@ -107,6 +110,8 @@ export function validateStart(body) {
       plan_key: text(s.plan_key, 40), setup_key: text(s.setup_key, 40),
       devices: s.devices && typeof s.devices === 'object' ? s.devices : {},
       hardware: s.hardware && typeof s.hardware === 'object' && !Array.isArray(s.hardware) ? s.hardware : {},
+      addons: cleanAddons(s.addons),
+      delivery_apps: textList(s.delivery_apps, 10, 40),
     };
     if (!site.address || !site.postcode) return { ok: false, error: `${label}: enter the address and ${currency === 'USD' ? 'ZIP code' : 'postcode'}.` };
     if (currency === 'USD') {
@@ -125,7 +130,38 @@ export function validateStart(body) {
     }
     sites.push(site);
   }
-  return { ok: true, value: { request_id, currency, owner, company: main.value, finance: b.finance === 'spread' ? 'spread' : 'now', sites } };
+  const unsure = textList(b.unsure, 20, 80);
+  return {
+    ok: true,
+    value: {
+      request_id, currency, owner, company: main.value, finance: b.finance === 'spread' ? 'spread' : 'now', sites,
+      needs_call: b.needs_call === true || unsure.length > 0, unsure,
+    },
+  };
+}
+
+/** A short list of plain strings from the website (never anything else). */
+export function textList(v, maxItems = 20, maxLen = 80) {
+  return (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string').map((x) => text(x, maxLen)).filter(Boolean).slice(0, maxItems);
+}
+
+/** Only the add ons we sell, only when ticked. */
+export function cleanAddons(v) {
+  const out = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    for (const k of ['delivery_apps', 'custom_app']) if (v[k] === true) out[k] = true;
+  }
+  return out;
+}
+
+/**
+ * The words staff see when a sign up or lead needs a call (Peter, 4 Dec 2026: "Not sure" answers
+ * reach the CRM flagged as needing a call, with which questions were "Not sure"). '' = no call.
+ */
+export function callNote(needsCall, unsure) {
+  const list = textList(unsure, 20, 80);
+  if (!needsCall && !list.length) return '';
+  return list.length ? `NEEDS A CALL. Not sure about: ${list.join(', ')}.` : 'NEEDS A CALL.';
 }
 
 /** Network kit the sign up can sell: any of these on a site's order means we bring the network. */

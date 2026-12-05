@@ -2,9 +2,13 @@
 //   GET  ?slug=...   -> returns the form definition for rendering
 //   POST { slug, data, page_url, referrer, src } -> processes a submission
 //        into a Lead or a Support ticket, with source tracking.
+//        Optional needs_call (true) and unsure (["delivery apps", ...]) from the website sign up
+//        (4 Dec 2026: "Not sure" answers, "I want to chat to someone"): the lead is hot, its notes and
+//        next action start with NEEDS A CALL, and a P1 "Call ..." task is made for today.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { callNote } from "../_shared/signupFlow.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -45,6 +49,7 @@ serve(async (req) => {
     if (req.method === "POST") {
       const body = await req.json();
       const { slug, data = {}, page_url = null, referrer = null, src = null } = body;
+      const call = callNote(body.needs_call === true, body.unsure);
       if (!slug) return json({ error: "Missing slug" }, 400);
 
       const { data: form } = await supabase
@@ -210,8 +215,9 @@ serve(async (req) => {
           venue_type: mapped.venue_type || null,
           covers: mapped.covers ? parseInt(mapped.covers) : null,
           current_pos: mapped.current_pos || null,
-          priority: form.settings?.default_priority || "warm",
-          notes: (mapped.message || "") + extrasNote + pageNote,
+          priority: call ? "hot" : form.settings?.default_priority || "warm",
+          notes: (call ? `${call}\n\n` : "") + (mapped.message || "") + extrasNote + pageNote,
+          ...(call ? { next_action: call.slice(0, 300), next_action_date: new Date().toISOString().slice(0, 10) } : {}),
         }).select("id").single();
         if (lErr) {
           submission.status = "error"; submission.error = lErr.message;
@@ -219,6 +225,16 @@ serve(async (req) => {
           return json({ error: "Could not create lead" }, 500);
         }
         await supabase.from("stage_history").insert({ object_type: "lead", object_id: lead.id, from_stage: null, to_stage: "new_lead" });
+        if (call) {
+          // A task staff see in their list. Never fails the form if it cannot be made.
+          const { error: tErr } = await supabase.from("tasks").insert({
+            title: `Call ${leadName}: website sign up`.slice(0, 120),
+            description: `${call}${phone ? `\nPhone: ${phone}` : ""}${email ? `\nEmail: ${email}` : ""}`,
+            priority: "P1", status: "todo", subject_type: "lead", subject_id: lead.id,
+            due_date: new Date().toISOString().slice(0, 10),
+          });
+          if (tErr) console.error(`forms-public call task: ${tErr.message}`);
+        }
         submission.created_lead_id = lead.id;
         submission.created_contact_id = contactId;
         submission.created_company_id = companyId;
