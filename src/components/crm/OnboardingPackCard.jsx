@@ -34,12 +34,14 @@ const REGION_NOTE = {
   US: 'Asks US questions: EIN and routing number.',
 };
 
-export default function OnboardingPackCard({ onboarding, company, location, locations = [], contacts = [], profile, onChanged }) {
+// wide: the full width version on the onboarding page (Peter, 8 Dec 2026), with
+// the status as tiles and every answer laid out in columns, open by default.
+export default function OnboardingPackCard({ onboarding, company, location, locations = [], contacts = [], profile, onChanged, wide = false }) {
   const [req, setReq] = useState(null);
   const [loaded, setLoaded] = useState(false);
   const [sending, setSending] = useState(false);
   const [email, setEmail] = useState('');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!wide);
   // Sensitive answers (the WiFi password) stay hidden until asked for, one at a
   // time, so showing one never shows the others.
   const [unmasked, setUnmasked] = useState({});
@@ -113,7 +115,7 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
     onbRef.current = onboarding.id;
     reqRef.current = null;
     hideAllSecure();
-    setOpen(false);
+    setOpen(!!wide);
     setUnmasked({});
     setSecureRow(null);
     setBusy('');
@@ -366,6 +368,8 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
   const hasAnswer = (sec, f) => (f.secure ? !!heldEntryOf(sec, f, ctx) : !isEmpty(f, (answers[sec.key] || {})[f.key]));
   const strayObjects = isOwner ? secureRow?.objects || 0 : 0;
 
+  const tx = wide ? 'text-[15px]' : 'text-xs';
+  const sm = wide ? 'text-[13px] font-semibold' : 'text-[10px]';
   const renderAnswer = (sec, f) => {
     const key = `${sec.key}.${f.key}`;
     const v = (answers[sec.key] || {})[f.key];
@@ -375,8 +379,8 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
       const hint = ctx.held?.[key]?.hint;
       const shown = revealed[key];
       return (
-        <div key={f.key} className="text-xs">
-          <div className="text-muted">{label}</div>
+        <div key={f.key} className={tx}>
+          <div className={wide ? "text-[13px] font-semibold text-muted" : "text-muted"}>{label}</div>
           <div className="flex items-start gap-2">
             {shown != null ? (
               <span className={`text-paper whitespace-pre-wrap ${f.type === 'textarea' ? '' : 'font-mono'}`}>
@@ -386,13 +390,13 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
               <span className="text-paper">{hint ? `Held securely, ending ${hint}` : 'Held securely'}</span>
             )}
             {isOwner && (f.type === 'file' ? (
-              <button disabled={!!busy} onClick={() => viewFile(sec, f)} className="text-[10px] text-ember hover:underline disabled:opacity-50 shrink-0">
+              <button disabled={!!busy} onClick={() => viewFile(sec, f)} className={`${sm} text-ember hover:underline disabled:opacity-50 shrink-0`}>
                 {busy === key ? 'Opening…' : 'View'}
               </button>
             ) : shown != null ? (
-              <button onClick={() => hideSecure(key)} className="text-[10px] text-ember hover:underline shrink-0">Hide</button>
+              <button onClick={() => hideSecure(key)} className={`${sm} text-ember hover:underline shrink-0`}>Hide</button>
             ) : (
-              <button disabled={!!busy} onClick={() => showSecure(sec, f)} className="text-[10px] text-ember hover:underline disabled:opacity-50 shrink-0">
+              <button disabled={!!busy} onClick={() => showSecure(sec, f)} className={`${sm} text-ember hover:underline disabled:opacity-50 shrink-0`}>
                 {busy === key ? 'Loading…' : 'Show'}
               </button>
             ))}
@@ -403,7 +407,7 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
 
     if (f.type === 'confirm') {
       return (
-        <div key={f.key} className="text-xs flex gap-1.5">
+        <div key={f.key} className={`${tx} flex gap-1.5`}>
           <span className="text-emerald-600 font-bold shrink-0">✓</span>
           <span className="text-paper">{label}</span>
         </div>
@@ -412,8 +416,8 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
     if (f.type === 'file') {
       const files = Array.isArray(v) ? v : [v];
       return (
-        <div key={f.key} className="text-xs">
-          <div className="text-muted">{label}</div>
+        <div key={f.key} className={tx}>
+          <div className={wide ? "text-[13px] font-semibold text-muted" : "text-muted"}>{label}</div>
           <div className="space-y-0.5 mt-0.5">
             {files.map(file => (
               <div key={file.path} className="text-paper">📎 {file.name}
@@ -426,11 +430,11 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
     }
     if (f.sensitive) {
       return (
-        <div key={f.key} className="text-xs">
-          <div className="text-muted">{label}</div>
+        <div key={f.key} className={tx}>
+          <div className={wide ? "text-[13px] font-semibold text-muted" : "text-muted"}>{label}</div>
           <div className="text-paper font-mono flex items-center gap-2">
             <span>{unmasked[key] ? String(v) : '••••••••••'}</span>
-            <button onClick={() => setUnmasked(m => ({ ...m, [key]: !m[key] }))} className="text-[10px] text-ember hover:underline">
+            <button onClick={() => setUnmasked(m => ({ ...m, [key]: !m[key] }))} className={`${sm} text-ember hover:underline`}>
               {unmasked[key] ? 'hide' : 'show'}
             </button>
           </div>
@@ -438,14 +442,168 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
       );
     }
     return (
-      <div key={f.key} className="text-xs">
-        <div className="text-muted">{label}</div>
+      <div key={f.key} className={tx}>
+        <div className={wide ? "text-[13px] font-semibold text-muted" : "text-muted"}>{label}</div>
         <div className="text-paper whitespace-pre-wrap">
           {f.type === 'choice' ? optionLabel(f, v, ctx) : formatOf(f, v, ctx)}
         </div>
       </div>
     );
   };
+
+  // The answers, group by group: shared by both layouts.
+  const answerGroups = GROUPS.map(g => {
+    const secs = visibleSections(g.key, answers, ctx)
+      .map(sec => ({ sec, rows: visibleFields(sec, answers, ctx).filter(f => hasAnswer(sec, f)) }))
+      .filter(x => x.rows.length);
+    return secs.length ? { g, secs } : null;
+  }).filter(Boolean);
+
+  if (wide) {
+    const status = !req ? 'Not sent yet' : done ? 'Completed' : req.opened_at ? 'Opened, not finished' : 'Sent, not opened';
+    const tone = !req ? 'bg-slate-100 text-slate-700 border-slate-200'
+      : done ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : req.opened_at ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-amber-50 text-amber-800 border-amber-200';
+    const bigInput = 'px-3 py-2.5 bg-card border border-bdr rounded-xl text-[15px] text-paper';
+    const venueRow = canWrite && (
+      <div>
+        <label className="text-[13px] font-semibold text-muted mb-1 block">Venue being onboarded</label>
+        <select className={`w-full ${bigInput}`} value={venueId} onChange={e => setVenueId(e.target.value)}>
+          <option value="">Choose the venue</option>
+          {locations.map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` · ${l.city}` : ''}</option>)}
+        </select>
+        <div className={`text-[13px] mt-1 ${venueId ? 'text-dim' : 'text-amber-700 font-semibold'}`}>
+          {venueId ? REGION_NOTE[regionFor(locations.find(l => l.id === venueId)?.country, company?.country)]
+            : 'Required. Their menu, logo and table plan attach here, so it must be the site being installed, not the group.'}
+        </div>
+      </div>
+    );
+    return (
+      <div className="space-y-5">
+        <div className={`rounded-xl border px-4 py-3 flex items-center gap-3 flex-wrap ${tone}`}>
+          <span className="text-[17px] font-bold">{status}</span>
+          {req && !done && <span className="text-[15px]">{answered.done} of {answered.required} questions answered</span>}
+          {done && answers.signoff?.agreed === true && (
+            <span className="text-[15px]">
+              Signed off by {answers.signoff.full_name || 'unnamed'}{answers.signoff.position ? `, ${answers.signoff.position}` : ''}, terms accepted {fmt(req.submitted_at)}
+            </span>
+          )}
+        </div>
+
+        {!loaded ? <div className="text-[15px] text-dim">Loading…</div> : !req ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="text-[15px] text-muted leading-relaxed">
+              Send the customer everything we need to build their POS: company and trading details, VAT, receipt logo,
+              menu, users, discounts, table plan, how their kitchen tickets should print, plus the site checks and
+              pre install jobs. Everything they upload attaches to the venue.
+            </div>
+            <div className="space-y-3">
+              {venueRow}
+              {canWrite && (
+                <>
+                  <div>
+                    <label className="text-[13px] font-semibold text-muted mb-1 block">Send it to</label>
+                    <div className="flex gap-2">
+                      <input className={`flex-1 ${bigInput}`} placeholder="customer@venue.co.uk" value={email} onChange={e => setEmail(e.target.value)} />
+                      <button disabled={sending} onClick={send} className="btn-glass h-12 px-5 rounded-xl text-[15px] font-semibold disabled:opacity-50 whitespace-nowrap">
+                        {sending ? 'Sending…' : 'Email the pack'}
+                      </button>
+                    </div>
+                  </div>
+                  <button disabled={sending} onClick={createLink} className="btn-ghost h-11 px-4 rounded-xl text-[15px] font-semibold disabled:opacity-50">
+                    Or just make a link to copy
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+              <Tile k="Venue" v={locations.find(l => l.id === req.location_id)?.name || (req.location_id ? '—' : 'Not set')} warn={!req.location_id} />
+              <Tile k="Sent to" v={req.sent_to || 'Link only, not emailed'} />
+              <Tile k="Sent" v={fmt(req.sent_at) || 'Not emailed'} />
+              <Tile k="Opened" v={fmt(req.opened_at) || 'Not yet'} warn={!req.opened_at} />
+              <Tile k={done ? 'Completed' : 'Last saved'} v={done ? fmt(req.submitted_at) : (fmt(lastSaved) || 'Not yet')} />
+              <Tile k="ID and bank details"
+                v={heldCount > 0 ? 'Held securely'
+                  : strayObjects > 0 ? 'Unsaved ID upload held'
+                    : secureRow?.purged_at ? `Deleted ${fmt(secureRow.purged_at)}` : 'Nothing held'} />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[13px] font-semibold text-muted mb-1 block">Customer's link</label>
+                <div className="flex gap-2">
+                  <input readOnly value={link} onFocus={e => e.target.select()} className={`flex-1 min-w-0 ${bigInput} font-mono text-[13px] text-muted`} />
+                  <button onClick={() => { navigator.clipboard.writeText(link); alert('Link copied'); }} className="btn-ghost h-12 px-4 rounded-xl text-[15px] font-semibold shrink-0">Copy link</button>
+                </div>
+              </div>
+              {!done && canWrite && (
+                <div>
+                  <label className="text-[13px] font-semibold text-muted mb-1 block">{req.sent_at ? 'Chase them: email it again' : 'Email it'}</label>
+                  <div className="flex gap-2">
+                    <input className={`flex-1 min-w-0 ${bigInput}`} placeholder="customer@venue.co.uk" value={email} onChange={e => setEmail(e.target.value)} />
+                    <button disabled={sending} onClick={send} className="btn-glass h-12 px-5 rounded-xl text-[15px] font-semibold disabled:opacity-50 whitespace-nowrap">
+                      {sending ? 'Sending…' : req.sent_at ? 'Email again' : 'Email it'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {!done && <div className="text-[14px] text-muted">{REGION_NOTE[ctx.region]} The answers show here once the customer presses Submit.</div>}
+
+            {isOwner && (heldCount > 0 || strayObjects > 0 || (secureRow?.row && !secureRow.purged_at)) && (
+              <div className="flex justify-end">
+                <button disabled={!!busy} onClick={purge}
+                  className="h-10 px-4 rounded-xl border border-red-200 text-[14px] text-red-600 hover:bg-red-50 font-semibold disabled:opacity-50">
+                  {busy === 'purge' ? 'Deleting…' : 'Delete ID and bank details'}
+                </button>
+              </div>
+            )}
+
+            {done && (
+              <div className="pt-2 border-t border-bdr">
+                <div className="flex items-center gap-3 py-3">
+                  <div className="text-[17px] font-bold text-paper flex-1">The customer's answers</div>
+                  <button onClick={toggleOpen} className="btn-ghost h-10 px-4 rounded-xl text-[14px] font-semibold">{open ? 'Hide answers' : 'Show answers'}</button>
+                </div>
+                {open && (
+                  <>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4">
+                      {answerGroups.map(({ g, secs }) => (
+                        <div key={g.key} className="rounded-xl border border-bdr bg-card p-4">
+                          <div className="text-[16px] font-bold text-ember-deep mb-3">{g.title}</div>
+                          <div className="space-y-4">
+                            {secs.map(({ sec, rows }) => (
+                              <div key={sec.key}>
+                                <div className="text-[14px] font-bold text-paper mb-2 pb-1 border-b border-bdr">{titleOf(sec, ctx)}</div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
+                                  {sec.key === 'representative' && repName && !rows.some(f => f.key === 'name') && (
+                                    <div className={tx}>
+                                      <div className="text-[13px] font-semibold text-muted">Legal representative</div>
+                                      <div className="text-paper">{repName}</div>
+                                    </div>
+                                  )}
+                                  {rows.map(f => renderAnswer(sec, f))}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="text-[14px] text-muted pt-3">Menu, logo and table plan are in Files from the customer (section 3). ID and bank details stay on this pack.</div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="glass-card rounded-2xl overflow-hidden">
@@ -464,7 +622,7 @@ export default function OnboardingPackCard({ onboarding, company, location, loca
         {!loaded ? <div className="text-xs text-dim italic">Loading…</div> : !req ? (
           <>
             <div className="text-xs text-muted">
-              Send the customer everything we need to build their till: company and trading details, VAT, receipt logo,
+              Send the customer everything we need to build their POS: company and trading details, VAT, receipt logo,
               menu, users, discounts, table plan, how their kitchen tickets should print, plus the site checks and
               pre-install jobs. Everything they upload attaches to the venue below.
             </div>
@@ -614,6 +772,15 @@ function VenuePicker({ venueId, setVenueId, locations, canWrite, company }) {
         // say here is what the customer gets.
         <div className="text-[10px] text-dim mt-1">{REGION_NOTE[regionFor(venue?.country, company?.country)]}</div>
       )}
+    </div>
+  );
+}
+
+function Tile({ k, v, warn }) {
+  return (
+    <div className={`rounded-xl border px-3.5 py-2.5 min-w-0 ${warn ? 'border-amber-200 bg-amber-50/60' : 'border-bdr bg-card'}`}>
+      <div className="text-[13px] font-semibold text-muted">{k}</div>
+      <div className="text-[15px] text-paper font-semibold truncate" title={typeof v === 'string' ? v : undefined}>{v || '—'}</div>
     </div>
   );
 }

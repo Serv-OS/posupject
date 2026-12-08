@@ -40,6 +40,7 @@ import QuickAddCommand from '../components/crm/QuickAddCommand.jsx';
 import { OfflineBanner } from '../components/crm/ui.jsx';
 import OnboardingPack from '../components/OnboardingPack.jsx';
 import OnboardingPackCard from '../components/crm/OnboardingPackCard.jsx';
+import OnboardingDetail from '../components/crm/OnboardingDetail.jsx';
 import { TABLES } from './stub.js';
 // The server's own secure rules, so the fake function below keeps, refuses and
 // names things exactly as the real one does.
@@ -436,6 +437,8 @@ function App() {
   const nav = () => {};
   if (PACK_ROUTES[v]) return <OnboardingPack key={v} token={PACK_ROUTES[v]} />;
   if (v === 'packcard' || v === 'packcard-editor') return <PackCardView key={v} role={v === 'packcard' ? 'owner' : 'editor'} />;
+  // #onboarding / #onboarding-new: the onboarding page, pack completed (o2) or just sent (o3).
+  if (v === 'onboarding' || v === 'onboarding-new') return <div className="work" style={{ height: '100vh', background: 'var(--scene-bg)' }}><OnboardingDetail key={v} onboardingId={v === 'onboarding' ? 'o2' : 'o3'} profile={P} onClose={nav} onNavigate={nav} /></div>;
   if (v === 'creditnote') return <CreditNoteView />;
   if (v === 'invoice-credits' || v === 'invoice-paid') return <InvoiceView id={v === 'invoice-paid' ? 'inv1046' : 'inv1045'} />;
   if (v === 'allocate') return <AllocateView />;
