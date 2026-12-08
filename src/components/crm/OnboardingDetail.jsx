@@ -8,6 +8,7 @@ import ActivityTimeline from './ActivityTimeline.jsx';
 import OnboardingPackCard from './OnboardingPackCard.jsx';
 import AttachmentsCard from './AttachmentsCard.jsx';
 import { fmtDay } from '../../lib/day';
+import { MapPin, Building2, Maximize2, Minimize2, ArrowLeft, Pause, Play, Check } from 'lucide-react';
 
 const STAGES = [
   'kickoff','hardware_ordered','hardware_shipped','account_menu_config',
@@ -18,10 +19,27 @@ const STAGES = [
 // (indexOf -> -1 leaves every step neutral) and gets its own chip instead.
 const ON_HOLD = 'on_hold';
 const STAGE_LABELS = {
-  kickoff:'Kickoff', hardware_ordered:'HW Ordered', hardware_shipped:'HW Shipped',
-  account_menu_config:'Config', staff_training:'Training', go_live_scheduled:'Go-Live Sched.',
-  live:'Live', handover_to_support:'Handover', on_hold:'On Hold',
+  kickoff:'Kickoff', hardware_ordered:'Hardware ordered', hardware_shipped:'Hardware shipped',
+  account_menu_config:'Account and menu', staff_training:'Staff training', go_live_scheduled:'Go live booked',
+  live:'Live', handover_to_support:'Handed to support', on_hold:'On hold',
 };
+// Peter, 8 Dec 2026: "impossible to see what is in what box and what each
+// section is for". Every stage says what it means, so the stepper explains itself.
+const STAGE_HINTS = {
+  kickoff: 'Intro call booked and the onboarding pack sent to the customer.',
+  hardware_ordered: 'Hardware ordered for the venue.',
+  hardware_shipped: 'Hardware on its way to the venue.',
+  account_menu_config: 'We build their account, menu, users and printers from the pack.',
+  staff_training: 'Training the venue team on the POS.',
+  go_live_scheduled: 'Go live date agreed with the customer.',
+  live: 'The venue is trading on ServOS.',
+  handover_to_support: 'Handed over to the support team. Onboarding is finished.',
+  on_hold: 'Parked. Waiting on the customer, the premises or something else.',
+};
+
+// Full screen is remembered per browser, so whoever likes it keeps it.
+const FULL_KEY = 'crm.onboarding.full';
+const readFull = () => { try { return localStorage.getItem(FULL_KEY) === '1'; } catch { return false; } };
 
 export default function OnboardingDetail({ onboardingId, profile, onClose, onNavigate }) {
   const [ob, setOb] = useState(null);
@@ -38,10 +56,24 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
   const [showNewProject, setShowNewProject] = useState(false);
   const [applying, setApplying] = useState(false);
   const [packContacts, setPackContacts] = useState([]);   // contacts on this job, for the onboarding pack
+  const [full, setFull] = useState(readFull);
 
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
 
   useEffect(() => { load(); }, [onboardingId]);
+
+  const toggleFull = () => setFull(f => {
+    const next = !f;
+    try { localStorage.setItem(FULL_KEY, next ? '1' : '0'); } catch { /* no storage: it just is not remembered */ }
+    return next;
+  });
+  // Escape leaves full screen, never the record.
+  useEffect(() => {
+    if (!full) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape' && !showNewProject) toggleFull(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [full, showNewProject]);
 
   const load = async () => {
     const [o, m, h, prj, tpl, autos] = await Promise.all([
@@ -153,93 +185,117 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
     if (data) onNavigate?.('project', data);
   };
 
-  if (!ob) return <div className="h-full flex items-center justify-center text-dim text-sm">Loading...</div>;
+  const shell = full ? 'fixed inset-0 z-40 flex flex-col' : 'h-full flex flex-col';
+  const shellStyle = full ? { background: 'var(--scene-bg)' } : undefined;
+
+  if (!ob) return <div className="h-full flex items-center justify-center text-dim text-[15px]">Loading...</div>;
 
   const ownerName = (id) => { const m = members.find(u => u.id === id); return m ? (m.display_name || m.email.split('@')[0]) : 'Unassigned'; };
   const venue = locations.find(l => l.id === ob.location_id) || null;
+  const others = locations.filter(l => l.id !== ob.location_id);
+  const stageIdx = STAGES.indexOf(ob.stage);
+  const onHold = ob.stage === ON_HOLD;
 
-  const input = "w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper placeholder-dim focus:outline-none focus:border-ember";
-  const label = "text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block";
+  const input = "w-full px-3 py-2.5 bg-card border border-bdr rounded-xl text-[15px] text-paper placeholder-dim focus:outline-none focus:border-ember";
+  const label = "text-[13px] font-semibold text-muted mb-1 block";
+
+  const dates = [
+    { k: 'Onboarding call', v: ob.kickoff_at ? new Date(ob.kickoff_at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null },
+    { k: 'Expected install', v: fmtDay(ob.expected_install_date) || null },
+    { k: 'Actual install', v: fmtDay(ob.actual_install_date) || null },
+    { k: 'Go live', v: fmtDay(ob.target_go_live) || null },
+    { k: 'Activation', v: fmtDay(ob.activation_date) || null },
+  ];
 
   return (
-    <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="px-6 py-5 border-b border-bdr flex items-center gap-4">
-        <button onClick={onClose} className="text-muted hover:text-paper text-lg">&larr;</button>
-        <div className="flex-1 min-w-0">
-          <div className="text-xl font-bold text-paper truncate">
-            {venue?.name || company?.name || 'Unknown'} Onboarding
-          </div>
-          <div className="flex items-center gap-2 mt-1 flex-wrap">
-            <span className="badge-status bg-orange-100 text-orange-700 border border-orange-200">{STAGE_LABELS[ob.stage]}</span>
-            <span className="text-xs text-muted">Owner: {ownerName(ob.owner_id)}</span>
-            {/* The venue is the primary link: this job installs a till at a
-                site, not at a company. The company sits one step behind. */}
-            {venue && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded-lg bg-ember/10 text-ember-deep border border-ember/25 cursor-pointer hover:border-ember/50"
-                onClick={() => onNavigate?.('location', venue.id)}>
-                {'\u{1F4CD}'} {venue.name}{venue.city ? ` · ${venue.city}` : ''}
-              </span>
-            )}
-            {!venue && (
-              <span className="text-[10px] font-bold text-amber">No venue set — set one so the pack and files land on the site</span>
-            )}
-            {venue && company && venue.company_id !== company.id && (
-              <span className="text-[10px] font-bold text-amber" title="The venue belongs to a different company from this job. Move the job or the venue so they agree.">
-                Venue is under a different company
-              </span>
-            )}
+    <div className={shell} style={shellStyle}>
+      {/* Header: whose job this is, and the buttons for it */}
+      <div className="px-6 py-4 border-b border-bdr flex items-center gap-4 flex-wrap">
+        <button onClick={full ? toggleFull : onClose} title={full ? 'Leave full screen' : 'Back to the pipeline'}
+          className="w-11 h-11 rounded-xl border border-bdr flex items-center justify-center text-muted hover:text-paper hover:border-paper/30 shrink-0">
+          <ArrowLeft size={20} />
+        </button>
+        <div className="flex-1 min-w-[220px]">
+          <div className="text-[13px] font-semibold text-muted">Onboarding</div>
+          <div className="text-2xl font-bold text-paper leading-tight">{venue?.name || company?.name || 'Unknown venue'}</div>
+          <div className="flex items-center gap-2 mt-1.5 flex-wrap text-[14px]">
             {company && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded-lg bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer hover:border-slate-300"
-                onClick={() => onNavigate?.('company', company.id)}>
-                {'\u{1F3E2}'} {company.name}
-              </span>
+              <button onClick={() => onNavigate?.('company', company.id)} className="inline-flex items-center gap-1.5 text-muted hover:text-paper">
+                <Building2 size={15} /> {company.name}
+              </button>
             )}
+            <span className="text-dim">·</span>
+            <span className="text-muted">Owner: <span className="text-paper font-semibold">{ownerName(ob.owner_id)}</span></span>
           </div>
         </div>
-        {!editing && <TimerButton subjectType="onboarding" subjectId={onboardingId} label={deal?.name || company?.name || 'Onboarding'} profile={profile} />}
-        {canWrite && !editing && (
-          <div className="flex gap-2">
-            <button onClick={startEdit} className="btn-ghost px-4 py-2 rounded-xl text-sm">Edit</button>
-            {profile.role === 'owner' && (
-              <button onClick={deleteRecord} className="px-3 py-2 text-xs text-red-600 border border-red-200 rounded-xl hover:bg-red-50 transition">Delete</button>
-            )}
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {!editing && <TimerButton subjectType="onboarding" subjectId={onboardingId} label={deal?.name || company?.name || 'Onboarding'} profile={profile} />}
+          {canWrite && !editing && (
+            <button onClick={startEdit} className="btn-ghost h-11 px-5 rounded-xl text-[15px] font-semibold">Edit details</button>
+          )}
+          <button onClick={toggleFull} title={full ? 'Leave full screen (Esc)' : 'Use the whole screen'}
+            className="btn-ghost h-11 px-4 rounded-xl text-[15px] font-semibold inline-flex items-center gap-2">
+            {full ? <Minimize2 size={17} /> : <Maximize2 size={17} />}{full ? 'Exit full screen' : 'Full screen'}
+          </button>
+          {canWrite && !editing && profile.role === 'owner' && (
+            <button onClick={deleteRecord} className="h-11 px-4 text-[14px] text-red-600 border border-red-200 rounded-xl hover:bg-red-50 transition">Delete</button>
+          )}
+        </div>
       </div>
 
-      {/* Stage progress bar */}
-      {canWrite && (
-        <div className="px-6 py-2 border-b border-bdr flex gap-0.5 overflow-x-auto">
+      {/* Warnings that stop the job, said in full at the top */}
+      {(!venue || (venue && company && venue.company_id !== company.id)) && (
+        <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-[15px] text-amber-800 font-semibold">
+          {!venue
+            ? 'No venue is set. Choose the site being installed (section 2) so the pack, menu and files land on the right venue.'
+            : 'The venue belongs to a different company from this job. Move the job or the venue so they agree.'}
+        </div>
+      )}
+
+      {/* Stage: where the job is, and what that stage means */}
+      <div className="px-6 py-4 border-b border-bdr">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {STAGES.map((s, i) => {
             const isActive = ob.stage === s;
-            const isPast = STAGES.indexOf(ob.stage) > i;
+            const isPast = stageIdx > i;
+            const cls = isActive ? 'bg-ember text-white border-ember'
+              : isPast ? 'bg-ember/15 text-ember-deep border-ember/30'
+                : 'bg-card text-muted border-bdr hover:text-paper';
             return (
-              <button key={s} onClick={() => changeStage(s)}
-                className={`px-2.5 py-1.5 text-[9px] font-bold uppercase rounded-xl transition whitespace-nowrap ${
-                  isActive ? 'bg-ember text-white' : isPast ? 'bg-ember/20 text-ember' : 'bg-card text-dim hover:text-paper'
-                }`}>
+              <button key={s} disabled={!canWrite} onClick={() => changeStage(s)} title={STAGE_HINTS[s]}
+                className={`h-11 px-3.5 rounded-xl border text-[14px] font-semibold whitespace-nowrap inline-flex items-center gap-2 transition disabled:cursor-default ${cls}`}>
+                <span className={`w-6 h-6 rounded-full text-[12px] flex items-center justify-center ${isActive ? 'bg-white/25' : isPast ? 'bg-ember/20' : 'bg-bdr/60'}`}>
+                  {isPast ? <Check size={14} /> : i + 1}
+                </span>
                 {STAGE_LABELS[s]}
               </button>
             );
           })}
-          <span className="w-px h-5 bg-bdr mx-1 self-center" />
-          <button onClick={() => changeStage(ob.stage === ON_HOLD ? resumeStage() : ON_HOLD)}
-            title={ob.stage === ON_HOLD ? `Resume at ${STAGE_LABELS[resumeStage()]}` : 'Park this onboarding'}
-            className={`px-2.5 py-1.5 text-[9px] font-bold uppercase rounded-xl transition whitespace-nowrap ${
-              ob.stage === ON_HOLD ? 'bg-amber-500 text-white' : 'bg-card text-dim hover:text-amber-600'
-            }`}>
-            {ob.stage === ON_HOLD ? '\u{23F8} On Hold' : 'Hold'}
-          </button>
+          {canWrite && (
+            <>
+              <span className="w-px h-8 bg-bdr mx-1.5 shrink-0" />
+              <button onClick={() => changeStage(onHold ? resumeStage() : ON_HOLD)}
+                title={onHold ? `Resume at ${STAGE_LABELS[resumeStage()]}` : 'Park this onboarding'}
+                className={`h-11 px-4 rounded-xl border text-[14px] font-semibold whitespace-nowrap inline-flex items-center gap-2 transition ${
+                  onHold ? 'bg-amber-500 text-white border-amber-500' : 'bg-card text-muted border-bdr hover:text-amber-700'}`}>
+                {onHold ? <><Play size={15} /> Resume</> : <><Pause size={15} /> Put on hold</>}
+              </button>
+            </>
+          )}
         </div>
-      )}
+        <div className="mt-2 text-[15px] text-paper">
+          <span className="font-bold">{onHold ? 'On hold' : stageIdx < 0 ? `Stage: ${STAGE_LABELS[ob.stage] || String(ob.stage || 'not set').replace(/_/g, ' ')}` : `Stage ${stageIdx + 1} of ${STAGES.length}: ${STAGE_LABELS[ob.stage]}`}.</span>{' '}
+          <span className="text-muted">{STAGE_HINTS[ob.stage] || ''}</span>
+          {canWrite && <span className="text-dim"> Click a stage to move the job.</span>}
+        </div>
+      </div>
 
-      {/* Card grid - everything visible */}
-      <div className="flex-1 overflow-y-auto p-6">
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto">
         {editing ? (
-          <div className="max-w-3xl">
-            <Card title="Edit Onboarding">
-              <div className="grid grid-cols-2 gap-3">
+          <div className="p-6 max-w-4xl">
+            <Section title="Edit onboarding details" hint="Stage, owner, venue and the key dates. Save when done.">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div><label className={label}>Stage</label>
                   <select className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
                     {[...STAGES, ON_HOLD].map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
@@ -251,135 +307,65 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
                   </select></div>
                 <div><label className={label}>Job type</label>
                   <select className={input} value={draft.job_type || ''} onChange={e => set('job_type', e.target.value || null)}>
-                    <option value="">— None —</option>
+                    <option value="">None</option>
                     {[...new Set([...jobTypes, ...(draft.job_type ? [draft.job_type] : [])])].sort().map(jt => (
                       <option key={jt} value={jt}>{jt}</option>
                     ))}
                   </select>
-                  <div className="text-[10px] text-dim mt-1">Types come from your template auto-rules (Project templates screen). Picking one auto-creates its projects.</div></div>
-              </div>
-              <div className="grid grid-cols-2 gap-3 mt-3">
-                <div><label className={label}>Install location</label>
+                  <div className="text-[13px] text-dim mt-1">Types come from your template auto rules (Project templates screen). Picking one creates its projects.</div></div>
+                <div><label className={label}>Venue being installed</label>
                   <select className={input} value={draft.location_id || ''} onChange={e => set('location_id', e.target.value || null)}>
-                    <option value="">— None —</option>
+                    <option value="">None</option>
                     {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
                   </select></div>
-                <div><label className={label}>Onboarding call (date &amp; time)</label>
+                <div><label className={label}>Onboarding call (date and time)</label>
                   <input type="datetime-local" className={input} value={(draft.kickoff_at || '').slice(0, 16)} onChange={e => set('kickoff_at', e.target.value || null)} /></div>
                 <div><label className={label}>Expected install date</label>
                   <input type="date" className={input} value={draft.expected_install_date || ''} onChange={e => set('expected_install_date', e.target.value || null)} /></div>
                 <div><label className={label}>Actual install date</label>
                   <input type="date" className={input} value={draft.actual_install_date || ''} onChange={e => set('actual_install_date', e.target.value || null)} /></div>
-                <div><label className={label}>Go-live date</label>
+                <div><label className={label}>Go live date</label>
                   <input type="date" className={input} value={draft.target_go_live || ''} onChange={e => set('target_go_live', e.target.value || null)} /></div>
                 <div><label className={label}>Activation date</label>
                   <input type="date" className={input} value={draft.activation_date || ''} onChange={e => set('activation_date', e.target.value || null)} /></div>
               </div>
-              <div className="mt-3"><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={3} value={draft.notes || ''} onChange={e => set('notes', e.target.value)} /></div>
-              <div className="flex gap-2 mt-4">
-                <button onClick={save} className="btn-glass px-5 py-2 rounded-xl text-sm">Save</button>
-                <button onClick={() => setEditing(false)} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button>
+              <div className="mt-4"><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={4} value={draft.notes || ''} onChange={e => set('notes', e.target.value)} /></div>
+              <div className="flex gap-2 mt-5">
+                <button onClick={save} className="btn-glass h-12 px-6 rounded-xl text-[15px] font-semibold">Save changes</button>
+                <button onClick={() => setEditing(false)} className="btn-ghost h-12 px-5 rounded-xl text-[15px]">Cancel</button>
               </div>
-            </Card>
+            </Section>
           </div>
         ) : (
-          <div className="grid grid-cols-12 gap-4 max-w-[1400px]">
+          <div className="p-6 space-y-6">
 
-            {/* LEFT: Key Info + Company + Locations */}
-            <div className="col-span-4 space-y-4">
-              <Card title="Key Info">
-                <div className="space-y-3">
-                  <Field label="Stage" value={STAGE_LABELS[ob.stage]} />
-                  <Field label="Owner" value={ownerName(ob.owner_id)} />
-                  <Field label="Job type" value={ob.job_type} />
-                  <Field label="Install location" value={locations.find(l => l.id === ob.location_id)?.name} />
-                  <Field label="Created" value={new Date(ob.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: '2-digit' })} />
-                  {ob.notes && <Field label="Notes" value={ob.notes} />}
+            {/* 1. Key dates, left to right in the order they happen */}
+            <Section n={1} title="Key dates" hint="The job's timeline, in order. Use Edit details to change them.">
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+                {dates.map(d => (
+                  <div key={d.k} className={`rounded-xl border px-4 py-3 ${d.v ? 'border-bdr bg-card' : 'border-dashed border-bdr'}`}>
+                    <div className="text-[13px] font-semibold text-muted">{d.k}</div>
+                    <div className={`text-[17px] font-semibold mt-0.5 ${d.v ? 'text-paper' : 'text-dim'}`}>{d.v || 'Not set'}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3">
+                <Field label="Job type" value={ob.job_type} />
+                <Field label="Created" value={new Date(ob.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} />
+                <Field label="Owner" value={ownerName(ob.owner_id)} />
+              </div>
+              {ob.notes && (
+                <div className="mt-3 rounded-xl bg-card border border-bdr px-4 py-3">
+                  <div className="text-[13px] font-semibold text-muted">Notes</div>
+                  <div className="text-[15px] text-paper whitespace-pre-wrap mt-0.5">{ob.notes}</div>
                 </div>
-              </Card>
-
-              <Card title="Key Dates">
-                <div className="space-y-3">
-                  <Field label="Onboarding call" value={ob.kickoff_at ? new Date(ob.kickoff_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : null} />
-                  <Field label="Expected install" value={fmtDay(ob.expected_install_date) || null} />
-                  <Field label="Actual install" value={fmtDay(ob.actual_install_date) || null} />
-                  <Field label="Go-live" value={fmtDay(ob.target_go_live) || null} />
-                  <Field label="Activation" value={fmtDay(ob.activation_date) || null} />
-                </div>
-              </Card>
-
-              <Card title="Venue being onboarded">
-                {venue ? (
-                  <div onClick={() => onNavigate?.('location', venue.id)}
-                    className="p-3 glass-inner rounded-xl cursor-pointer flex items-center gap-3 border-l-2 border-ember">
-                    <div className="w-10 h-10 rounded-xl bg-ember/15 border border-ember/25 flex items-center justify-center text-lg shrink-0">{'\u{1F4CD}'}</div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-base font-semibold text-paper truncate">{venue.name}</div>
-                      <div className="text-xs text-muted">{[venue.venue_type, venue.city].filter(Boolean).join(' / ') || 'Venue'}</div>
-                    </div>
-                  </div>
-                ) : canWrite && locations.length ? (
-                  // One pick, right here: no trip into Edit.
-                  <div>
-                    <select className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper" value=""
-                      onChange={async e => {
-                        if (!e.target.value) return;
-                        const { error } = await supabase.from('onboardings').update({ location_id: e.target.value }).eq('id', onboardingId);
-                        if (error) { alert('Could not save: ' + error.message); return; }
-                        load();
-                      }}>
-                      <option value="">Choose the site being installed</option>
-                      {locations.map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` · ${l.city}` : ''}</option>)}
-                    </select>
-                    <div className="text-[10px] text-amber mt-1">The quote had no site, so pick it once here.</div>
-                  </div>
-                ) : <Empty>No venue set. Use Edit to choose which site this job is for.</Empty>}
-              </Card>
-
-              <Card title="Company">
-                {company ? (
-                  <div onClick={() => onNavigate?.('company', company.id)}
-                    className="p-3 glass-inner rounded-xl cursor-pointer flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-ember/15 border border-ember/25 flex items-center justify-center text-lg shrink-0">{'\u{1F3E2}'}</div>
-                    <div className="flex-1 min-w-0">
-                      <div className="text-base font-semibold text-paper">{company.name}</div>
-                      <div className="text-xs text-muted">{company.domain || company.industry || 'Company'}</div>
-                    </div>
-                  </div>
-                ) : <Empty>No company</Empty>}
-              </Card>
-
-              <Card title="Other venues at this company" count={locations.filter(l => l.id !== ob.location_id).length}>
-                {locations.filter(l => l.id !== ob.location_id).length > 0 ? (
-                  <div className="space-y-2">
-                    {locations.filter(l => l.id !== ob.location_id).map(l => (
-                      <div key={l.id} onClick={() => onNavigate?.('location', l.id)}
-                        className="p-3 glass-inner rounded-xl cursor-pointer">
-                        <div className="text-sm font-medium text-paper">{l.name}</div>
-                        <div className="text-xs text-muted">{[l.venue_type, l.city].filter(Boolean).join(' / ')}</div>
-                      </div>
-                    ))}
-                  </div>
-                ) : <Empty>No locations</Empty>}
-              </Card>
-
-              {deal && (
-                <Card title="From Deal">
-                  <div onClick={() => onNavigate?.('deal', deal.id)}
-                    className="p-3 glass-inner rounded-xl cursor-pointer">
-                    <div className="text-sm font-medium text-paper">{deal.name}</div>
-                    <div className="flex items-center gap-2 mt-1">
-                      {deal.value && <span className="text-xs text-ember font-mono">{fmtMoney0(deal.value, deal.currency)}</span>}
-                      <span className="text-xs text-muted">{deal.stage?.replace(/_/g, ' ')}</span>
-                    </div>
-                  </div>
-                </Card>
               )}
-            </div>
+            </Section>
 
-            {/* MIDDLE: Activity + Contacts */}
-            <div className="col-span-4 space-y-4">
+            {/* 2. The pack: the biggest thing on the page, full width */}
+            <Section n={2} title="Onboarding pack" hint="What the customer tells us to build their POS: company, VAT, menu, users, printers, table plan, site checks. Send it, chase it, then read their answers here.">
               <OnboardingPackCard
+                wide
                 onboarding={ob}
                 company={company}
                 location={venue}
@@ -388,59 +374,111 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
                 profile={profile}
                 onChanged={load}
               />
+            </Section>
 
-              {/* The customer's uploads live on the venue, but they are read
-                  here — chasing a menu should not mean opening another record. */}
-              {ob.location_id && (
-                <AttachmentsCard
-                  subjectType="location"
-                  subjectId={ob.location_id}
-                  profile={profile}
-                  title={`Files · ${venue?.name || 'this venue'}`}
-                />
-              )}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              {/* 3. Files the customer sent. They live on the venue but are read here. */}
+              <Section n={3} title="Files from the customer" hint={`Menu, logo, table plan and anything else uploaded. Saved on ${venue?.name || 'the venue'}.`}>
+                {ob.location_id ? (
+                  <AttachmentsCard subjectType="location" subjectId={ob.location_id} profile={profile} title={`Files on ${venue?.name || 'this venue'}`} />
+                ) : <Empty>Set the venue first. Files attach to the venue.</Empty>}
+              </Section>
 
-              <Card title="Activity">
-                <ActivityTimeline subjectType="onboarding" subjectId={onboardingId} profile={profile} />
-              </Card>
-
-              <Card title="Contacts">
+              {/* 4. Who we deal with */}
+              <Section n={4} title="Contacts" hint="The people at the venue for this job. The pack is emailed to one of them.">
                 <AssociationManager subjectType="onboarding" subjectId={onboardingId} targetType="contact" profile={profile} onNavigate={onNavigate} />
-              </Card>
-            </div>
+              </Section>
 
-            {/* RIGHT: Projects + Stage History */}
-            <div className="col-span-4 space-y-4">
-              <Card title="Projects" count={projects.length}
-                action={canWrite ? { label: '+ Create', onClick: () => setShowNewProject(true) } : null}>
+              {/* 5. Work */}
+              <Section n={5} title="Projects and tasks" hint="The work list for this install. Start one from a template to get the standard tasks."
+                action={canWrite ? { label: 'New project', onClick: () => setShowNewProject(true) } : null}>
                 {projects.length > 0 ? (
                   <div className="space-y-2">
                     {projects.map(p => (
-                      <div key={p.id} onClick={() => onNavigate?.('project', p.id)}
-                        className="p-3 glass-inner rounded-xl cursor-pointer">
-                        <div className="text-sm font-medium text-paper">{p.name}</div>
-                        <div className="text-xs text-muted mt-0.5">{p.status}</div>
-                      </div>
+                      <button key={p.id} onClick={() => onNavigate?.('project', p.id)}
+                        className="w-full text-left px-4 py-3 rounded-xl bg-card border border-bdr hover:border-ember/40 transition flex items-center gap-3">
+                        <span className="flex-1 text-[15px] font-semibold text-paper">{p.name}</span>
+                        <span className="text-[13px] text-muted capitalize">{String(p.status || '').replace(/_/g, ' ')}</span>
+                      </button>
                     ))}
                   </div>
-                ) : <Empty>No projects linked</Empty>}
-              </Card>
+                ) : <Empty>No projects yet.</Empty>}
+              </Section>
 
-              <Card title="Stage History" count={history.length}>
+              {/* 6. Where and who */}
+              <Section n={6} title="Venue, company and deal" hint="The site being installed, who owns it, and the sale this job came from.">
+                <div className="space-y-2">
+                  {venue ? (
+                    <LinkRow icon={<MapPin size={18} />} strong title={venue.name}
+                      sub={['Venue being installed', venue.venue_type, venue.city].filter(Boolean).join(' · ')}
+                      onClick={() => onNavigate?.('location', venue.id)} />
+                  ) : canWrite && locations.length ? (
+                    // One pick, right here: no trip into Edit.
+                    <div>
+                      <label className={label}>Venue being installed</label>
+                      <select className={input} value=""
+                        onChange={async e => {
+                          if (!e.target.value) return;
+                          const { error } = await supabase.from('onboardings').update({ location_id: e.target.value }).eq('id', onboardingId);
+                          if (error) { alert('Could not save: ' + error.message); return; }
+                          load();
+                        }}>
+                        <option value="">Choose the site being installed</option>
+                        {locations.map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` · ${l.city}` : ''}</option>)}
+                      </select>
+                    </div>
+                  ) : <Empty>No venue set. Use Edit details to choose the site.</Empty>}
+                  {company && (
+                    <LinkRow icon={<Building2 size={18} />} title={company.name}
+                      sub={['Company', company.domain || company.industry].filter(Boolean).join(' · ')}
+                      onClick={() => onNavigate?.('company', company.id)} />
+                  )}
+                  {deal && (
+                    <LinkRow title={deal.name}
+                      sub={['Deal', deal.value ? fmtMoney0(deal.value, deal.currency) : null, deal.stage?.replace(/_/g, ' ')].filter(Boolean).join(' · ')}
+                      onClick={() => onNavigate?.('deal', deal.id)} />
+                  )}
+                  {others.length > 0 && (
+                    <div className="pt-2">
+                      <div className="text-[13px] font-semibold text-muted mb-1.5">Other venues at {company?.name || 'this company'} ({others.length})</div>
+                      <div className="flex flex-wrap gap-2">
+                        {others.map(l => (
+                          <button key={l.id} onClick={() => onNavigate?.('location', l.id)}
+                            className="px-3 py-1.5 rounded-lg bg-card border border-bdr text-[14px] text-paper hover:border-ember/40">
+                            {l.name}{l.city ? <span className="text-muted"> · {l.city}</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </Section>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+              {/* 7. Everything said and done */}
+              <div className="xl:col-span-2">
+                <Section n={7} title="Activity and notes" hint="Calls, emails and notes on this job, newest first. Add a note to keep the team up to date.">
+                  <ActivityTimeline subjectType="onboarding" subjectId={onboardingId} profile={profile} />
+                </Section>
+              </div>
+              {/* 8. Audit of stage moves */}
+              <Section n={8} title="Stage history" hint="Who moved the job, and when.">
                 {history.length > 0 ? (
-                  <div className="space-y-2">
+                  <div className="divide-y divide-bdr">
                     {history.map(h => (
-                      <div key={h.id} className="flex items-center gap-3 text-xs py-1.5">
-                        <span className="text-paper">{ownerName(h.changed_by)}</span>
-                        <span className="text-muted">{h.from_stage ? STAGE_LABELS[h.from_stage] : 'Created'} &rarr; {STAGE_LABELS[h.to_stage]}</span>
-                        <span className="text-dim ml-auto text-[10px]">
-                          {new Date(h.changed_at).toLocaleDateString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' })}
-                        </span>
+                      <div key={h.id} className="py-2.5">
+                        <div className="text-[15px] text-paper">
+                          {h.from_stage ? STAGE_LABELS[h.from_stage] : 'Created'} <span className="text-dim">to</span> <span className="font-semibold">{STAGE_LABELS[h.to_stage]}</span>
+                        </div>
+                        <div className="text-[13px] text-muted">
+                          {ownerName(h.changed_by)} · {new Date(h.changed_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </div>
                       </div>
                     ))}
                   </div>
-                ) : <Empty>No stage changes</Empty>}
-              </Card>
+                ) : <Empty>No stage changes yet.</Empty>}
+              </Section>
             </div>
           </div>
         )}
@@ -450,27 +488,27 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
       {showNewProject && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-6" onClick={() => setShowNewProject(false)}>
           <div className="glass-card rounded-2xl w-full max-w-md max-h-[70vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="px-4 py-3 border-b border-bdr flex items-center justify-between">
-              <h3 className="text-sm font-bold text-paper">New project for this job</h3>
-              <button onClick={() => setShowNewProject(false)} className="text-muted hover:text-paper">&times;</button>
+            <div className="px-5 py-4 border-b border-bdr flex items-center justify-between">
+              <h3 className="text-[17px] font-bold text-paper">New project for this job</h3>
+              <button onClick={() => setShowNewProject(false)} className="text-muted hover:text-paper text-xl">&times;</button>
             </div>
             <div className="p-4 space-y-2">
               <button onClick={createBlankProject} disabled={applying}
                 className="w-full text-left p-3 glass-inner rounded-xl hover:border-ember/30 border border-transparent transition">
-                <div className="text-sm font-semibold text-paper">Blank project</div>
-                <div className="text-[11px] text-dim">Start from scratch and add tasks yourself.</div>
+                <div className="text-[15px] font-semibold text-paper">Blank project</div>
+                <div className="text-[13px] text-dim">Start from scratch and add tasks yourself.</div>
               </button>
               {templates.length > 0 && (
-                <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim pt-2">From template</div>
+                <div className="text-[13px] font-semibold text-muted pt-2">From a template</div>
               )}
               {templates.map(t => (
                 <button key={t.id} onClick={() => applyTemplate(t.id)} disabled={applying}
                   className="w-full text-left p-3 glass-inner rounded-xl hover:border-ember/30 border border-transparent transition disabled:opacity-50">
-                  <div className="text-sm font-semibold text-paper">{'\u{1F4CB}'} {t.name}</div>
-                  {t.description && <div className="text-[11px] text-dim line-clamp-2">{t.description}</div>}
+                  <div className="text-[15px] font-semibold text-paper">{t.name}</div>
+                  {t.description && <div className="text-[13px] text-dim line-clamp-2">{t.description}</div>}
                 </button>
               ))}
-              {applying && <div className="text-xs text-dim text-center py-1">Creating project…</div>}
+              {applying && <div className="text-[14px] text-dim text-center py-1">Creating project…</div>}
             </div>
           </div>
         </div>
@@ -479,28 +517,50 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
   );
 }
 
-function Card({ title, count, action, children }) {
+// A numbered, titled box that says what it is for, so nothing on the page is a
+// mystery box.
+function Section({ n, title, hint, action, children }) {
   return (
-    <div className="glass-card rounded-2xl overflow-hidden">
-      <div className="px-4 py-3 border-b border-bdr flex items-center gap-2">
-        <h3 className="text-sm font-bold text-paper">{title}</h3>
-        {count !== undefined && <span className="text-xs text-dim font-mono">({count})</span>}
-        {action && <button onClick={action.onClick} className="ml-auto text-xs text-ember hover:text-ember-deep font-medium">{action.label}</button>}
+    <section className="glass-card rounded-2xl overflow-hidden">
+      <div className="px-5 py-4 border-b border-bdr flex items-start gap-3">
+        {n != null && (
+          <span className="w-8 h-8 rounded-lg bg-ember/15 text-ember-deep text-[15px] font-bold flex items-center justify-center shrink-0">{n}</span>
+        )}
+        <div className="flex-1 min-w-0">
+          <h3 className="text-[18px] font-bold text-paper leading-tight">{title}</h3>
+          {hint && <div className="text-[14px] text-muted mt-0.5">{hint}</div>}
+        </div>
+        {action && (
+          <button onClick={action.onClick} className="btn-ghost h-10 px-4 rounded-xl text-[14px] font-semibold shrink-0">{action.label}</button>
+        )}
       </div>
-      <div className="p-4">{children}</div>
-    </div>
+      <div className="p-5">{children}</div>
+    </section>
   );
 }
 
 function Field({ label, value }) {
   return (
-    <div>
-      <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-0.5">{label}</div>
-      <div className="text-sm text-paper break-words">{value || <span className="text-dim italic">--</span>}</div>
+    <div className="rounded-xl border border-bdr px-4 py-3">
+      <div className="text-[13px] font-semibold text-muted">{label}</div>
+      <div className="text-[15px] text-paper break-words mt-0.5">{value || <span className="text-dim">Not set</span>}</div>
     </div>
   );
 }
 
+function LinkRow({ icon, title, sub, onClick, strong }) {
+  return (
+    <button onClick={onClick}
+      className={`w-full text-left px-4 py-3 rounded-xl border transition flex items-center gap-3 ${strong ? 'bg-ember/5 border-ember/30 hover:border-ember/60' : 'bg-card border-bdr hover:border-ember/40'}`}>
+      {icon && <span className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${strong ? 'bg-ember/15 text-ember-deep' : 'bg-bdr/50 text-muted'}`}>{icon}</span>}
+      <span className="flex-1 min-w-0">
+        <span className="block text-[16px] font-semibold text-paper truncate">{title}</span>
+        {sub && <span className="block text-[13px] text-muted truncate">{sub}</span>}
+      </span>
+    </button>
+  );
+}
+
 function Empty({ children }) {
-  return <div className="text-xs text-dim italic py-3 text-center">{children}</div>;
+  return <div className="text-[15px] text-dim py-4 text-center">{children}</div>;
 }
