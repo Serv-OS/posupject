@@ -34,7 +34,7 @@ const CATALOGUE_CCY = 'GBP';
 const SYM = currencySymbol(CATALOGUE_CCY);
 const TAX = taxLabelFor(CATALOGUE_CCY);
 
-const blank = { name: '', description: '', sku: '', category: 'hardware', billing_type: 'one_off', default_price: '', cost_price: '', default_price_usd: '', cost_price_usd: '', cost_tax_rate: defaultTaxRateFor(CATALOGUE_CCY), unit: '', active: true, track_inventory: false, inv_category: '', default_threshold: '', supplier_id: '', sku_us: '', is_bundle: false, sold_separately: true, notes: '', parts: { GBP: [], USD: [] } };
+const blank = { name: '', description: '', sku: '', category: 'hardware', billing_type: 'one_off', default_price: '', cost_price: '', default_price_usd: '', cost_price_usd: '', cost_tax_rate: defaultTaxRateFor(CATALOGUE_CCY), unit: '', active: true, track_inventory: false, inv_category: '', default_threshold: '', supplier_id: '', supplier_id_us: '', sku_us: '', is_bundle: false, sold_separately: true, notes: '', parts: { GBP: [], USD: [] } };
 const REGIONS = [{ ccy: 'GBP', label: 'UK parts' }, { ccy: 'USD', label: 'US parts' }];
 
 export default function ProductsPanel({ profile }) {
@@ -131,6 +131,9 @@ export default function ProductsPanel({ profile }) {
       track_inventory: !!draft.track_inventory, inv_category: draft.inv_category || null,
       default_threshold: draft.default_threshold === '' || draft.default_threshold == null ? null : parseInt(draft.default_threshold),
       supplier_id: draft.supplier_id || null,
+      // The US default supplier (16 Dec 2026). Sent only once products has the column
+      // (CRM migration 146), so saving never fails before that is run.
+      ...(products.some(p => 'supplier_id_us' in p) ? { supplier_id_us: draft.supplier_id_us || null } : {}),
       // The website sign up photo. Sent only once the product has the column (CRM migration 144),
       // so saving never fails before that is run.
       ...(draft.image_url !== undefined ? { image_url: draft.image_url || null } : {}),
@@ -453,9 +456,14 @@ export default function ProductsPanel({ profile }) {
                   <input type="checkbox" checked={!!draft.track_inventory} onChange={e => setDraft({ ...draft, track_inventory: e.target.checked })} className="accent-ember" />
                   Track in inventory (serial-tracked hardware)
                 </label>
-                <div className="grid sm:grid-cols-3 gap-3">
-                  <div><label className={label}>Default supplier</label>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div><label className={label}>UK supplier</label>
                     <select className={input} value={draft.supplier_id || ''} onChange={e => setDraft({ ...draft, supplier_id: e.target.value })}>
+                      <option value="">None</option>
+                      {suppliers.map(su => <option key={su.id} value={su.id}>{su.name}</option>)}
+                    </select></div>
+                  <div><label className={label}>US supplier</label>
+                    <select className={input} value={draft.supplier_id_us || ''} onChange={e => setDraft({ ...draft, supplier_id_us: e.target.value })} disabled={!products.some(p => 'supplier_id_us' in p)}>
                       <option value="">None</option>
                       {suppliers.map(su => <option key={su.id} value={su.id}>{su.name}</option>)}
                     </select></div>
