@@ -14,6 +14,21 @@ describe('ServOS plan from the monthly invoice', () => {
     expect(planFromLines([{ name: 'ServOS Software License', unit_price: 149 }], 'USD').plan).toBe('starter');
     expect(planFromLines([{ name: 'ServOS Software License', unit_price: 123 }], 'GBP').plan).toBeNull();
   });
+  it('a Delivery apps line (UrbanPiper) switches the add on on and counts in the fee', () => {
+    expect(planFromLines([
+      { name: 'ServOS Software License - Start', unit_price: 99 },
+      { name: 'ServOS Delivery apps link', unit_price: 59 },
+    ], 'GBP')).toEqual({ plan: 'starter', extra_devices: 0, hubrise: true, monthly_fee: 99 + 59 });
+    expect(planFromLines([
+      { name: 'ServOS Software License - Grow', unit_price: 299 },
+      { name: 'ServOS Delivery apps link (Main Street)', unit_price: 99 },
+    ], 'USD')).toEqual({ plan: 'growth', extra_devices: 0, hubrise: true, monthly_fee: 299 + 99 });
+    expect(planFromLines([
+      { name: 'ServOS Software License - Start', unit_price: 99 },
+      { name: 'UrbanPiper delivery integration', unit_price: 59 },
+    ], 'GBP')).toEqual({ plan: 'starter', extra_devices: 0, hubrise: true, monthly_fee: 158 });
+  });
+
   it('counts extra devices and HubRise', () => {
     expect(planFromLines([
       { name: 'ServOS Software License - Grow', unit_price: 149 },
