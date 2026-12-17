@@ -10,7 +10,7 @@
 // invoice. Its name says Start / Grow / Scale (or Full); a line named only
 // "ServOS Software License" is matched on its price against the CRM's own
 // products. Lines naming extra or additional devices count devices; a HubRise
-// line switches HubRise on. A venue with no licence line sends nothing, so
+// or Delivery apps line switches the delivery apps add on on. A venue with no licence line sends nothing, so
 // ServOS keeps whatever it has.
 //
 // Billing warning (part 1, 4 Dec 2026): each venue also carries what it owes,
@@ -70,7 +70,10 @@ export function planFromLines(lines: any[], currency = "GBP"): { plan: PlanKey |
     // line_total when it has one (Peter gives venues discounts), else qty x price.
     const total = Number(l?.line_total);
     const lineFee = l?.line_total != null && l?.line_total !== "" && Number.isFinite(total) ? total : qty * (Number(l?.unit_price) || 0);
-    if (/hub\s*rise/i.test(name)) { hubrise = true; fee += lineFee; continue; }
+    // The delivery apps add on: the old HubRise line, or the "ServOS Delivery apps link"
+    // product (UrbanPiper) the website sign up and quotes use. Both switch the add on on in
+    // ServOS (stored there as hubrise) and count in the monthly fee.
+    if (/hub\s*rise|delivery\s+apps?\b|urban\s*piper/i.test(name)) { hubrise = true; fee += lineFee; continue; }
     if (/(extra|additional)\s+(pos\s+)?(device|terminal|till|licen[cs]e)s?/i.test(name)) { extra += qty; fee += lineFee; continue; }
     if (isLicence(name)) {
       licence = true;
