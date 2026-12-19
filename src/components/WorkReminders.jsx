@@ -128,7 +128,7 @@ export default function WorkReminders({ profile, view, detailId }) {
         </div>
       )}
       {showTimer && (
-        <div role="status" className="flex items-center gap-3 px-4 py-2 bg-amber-500 text-white">
+        <div role="status" className="flex items-center gap-3 px-4 py-2 bg-amber-deep text-white">
           <Play size={18} fill="currentColor" className="shrink-0" />
           <div className="flex-1 min-w-0 text-[15px] font-semibold truncate">
             No timer running. Start timer on {subject.word}{record?.name ? ` ${record.name}` : ''}.
