@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlarmClock, Play } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { getRunning, startTimer } from '../lib/timer';
@@ -114,21 +115,35 @@ export default function WorkReminders({ profile, view, detailId }) {
   if (!showClock && !showTimer) return null;
 
   const btn = 'shrink-0 min-h-[44px] px-4 rounded-xl text-sm font-bold text-white flex items-center gap-2 disabled:opacity-50';
-  return (
-    <div className="shrink-0">
-      {showClock && (
-        <div role="alert" className="flex items-center gap-3 px-4 py-2 bg-red-600 text-white">
-          <AlarmClock size={20} className="shrink-0" />
-          <div className="flex-1 min-w-0 text-[15px] font-semibold">
-            Your shift started at {shift.startText}. You are not clocked in.
-          </div>
-          <button onClick={clockIn} disabled={busy === 'clock'} className={`${btn} bg-white/20 hover:bg-white/30 border border-white/40`}>
-            {busy === 'clock' ? 'Clocking in' : 'Clock in'}
-          </button>
+
+  // Peter, 19 Dec 2026: the clock in warning sits in the middle of the screen over
+  // everything, and nothing behind it can be used until you clock in.
+  const clockWall = showClock && createPortal(
+    <div role="alertdialog" aria-modal="true" aria-labelledby="clockin-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-2xl bg-card border-2 border-red-600 shadow-2xl p-6 text-center">
+        <div className="mx-auto w-14 h-14 rounded-full bg-red-600 text-white flex items-center justify-center">
+          <AlarmClock size={28} />
         </div>
-      )}
+        <h2 id="clockin-title" className="mt-4 text-xl font-bold text-paper">You are not clocked in</h2>
+        <p className="mt-2 text-[17px] text-muted">
+          Your shift started at {shift.startText}. Clock in to use the CRM.
+        </p>
+        <button onClick={clockIn} disabled={busy === 'clock'} autoFocus
+          className="mt-5 w-full min-h-[48px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-[17px] font-bold disabled:opacity-50">
+          {busy === 'clock' ? 'Clocking in' : 'Clock in'}
+        </button>
+        {error && <div className="mt-3 text-sm text-red-700">{error}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+
+  return (
+    <>
+      {clockWall}
       {showTimer && (
-        <div role="status" className="flex items-center gap-3 px-4 py-2 bg-amber-deep text-white">
+        <div role="status" className="shrink-0 flex items-center gap-3 px-4 py-2 bg-amber-deep text-white">
           <Play size={18} fill="currentColor" className="shrink-0" />
           <div className="flex-1 min-w-0 text-[15px] font-semibold truncate">
             No timer running. Start timer on {subject.word}{record?.name ? ` ${record.name}` : ''}.
@@ -138,7 +153,7 @@ export default function WorkReminders({ profile, view, detailId }) {
           </button>
         </div>
       )}
-      {error && <div className="px-4 py-1.5 bg-red-50 text-red-700 text-sm">{error}</div>}
-    </div>
+      {!showClock && error && <div className="shrink-0 px-4 py-1.5 bg-red-50 text-red-700 text-sm">{error}</div>}
+    </>
   );
 }
