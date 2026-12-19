@@ -9,8 +9,11 @@ import { needsClockIn, needsTimer, timerSubject, recordName } from '../lib/workR
 // Amber: you are on a record with a timer and no timer is running anywhere.
 // They cannot be closed; doing the thing is the only way to clear them.
 
-const hhmm = (ts) => {
-  try { return new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch { return ''; }
+// 'YYYY-MM-DD' to the day before, in plain calendar terms.
+const prevDay = (iso) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
 };
 
 export default function WorkReminders({ profile, view, detailId }) {
@@ -27,9 +30,10 @@ export default function WorkReminders({ profile, view, detailId }) {
       const { data: day } = await supabase.rpc('business_today');
       if (!day) return;
       const [{ data: sh }, { data: open }] = await Promise.all([
+        // Yesterday too: a night shift that started yesterday can still be on now.
         supabase.from('shifts').select('date, start_time, finish_time')
-          .eq('user_id', profile.id).eq('date', day).eq('status', 'published')
-          .order('start_time', { ascending: true }),
+          .eq('user_id', profile.id).in('date', [prevDay(day), day]).eq('status', 'published')
+          .order('date', { ascending: true }).order('start_time', { ascending: true }),
         supabase.from('shift_punches').select('id').eq('user_id', profile.id).is('clock_out', null).limit(1),
       ]);
       setClockedIn(!!open?.length);
@@ -41,7 +45,7 @@ export default function WorkReminders({ profile, view, detailId }) {
           supabase.rpc('shift_start_at', { p_date: r.date, p_start: r.start_time }),
           supabase.rpc('shift_end_at', { p_date: r.date, p_start: r.start_time, p_finish: r.finish_time }),
         ]);
-        return s ? { startMs: Date.parse(s), endMs: e ? Date.parse(e) : null } : null;
+        return s ? { startMs: Date.parse(s), endMs: e ? Date.parse(e) : null, startText: r.start_time } : null;
       }));
       const t = Date.now();
       const live = windows.filter(Boolean);
@@ -116,7 +120,7 @@ export default function WorkReminders({ profile, view, detailId }) {
         <div role="alert" className="flex items-center gap-3 px-4 py-2 bg-red-600 text-white">
           <AlarmClock size={20} className="shrink-0" />
           <div className="flex-1 min-w-0 text-[15px] font-semibold">
-            Your shift started at {hhmm(shift.startMs)}. You are not clocked in.
+            Your shift started at {shift.startText}. You are not clocked in.
           </div>
           <button onClick={clockIn} disabled={busy === 'clock'} className={`${btn} bg-white/20 hover:bg-white/30 border border-white/40`}>
             {busy === 'clock' ? 'Clocking in' : 'Clock in'}
