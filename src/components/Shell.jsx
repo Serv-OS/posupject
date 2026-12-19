@@ -8,6 +8,7 @@ import { watch as watchOfflineQueue } from '../lib/offlineQueue';
 import PhoneBar from './PhoneBar.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import TimerWidget from './TimerWidget.jsx';
+import WorkReminders from './WorkReminders.jsx';
 import TimePanel from './crm/TimePanel.jsx';
 import PaymentsPanel from './crm/PaymentsPanel.jsx';
 import InvoicesPanel from './crm/InvoicesPanel.jsx';
@@ -513,6 +514,7 @@ export default function Shell({ session }) {
       <main className={`flex-1 min-w-0 overflow-hidden lg:flex lg:flex-col ${WORK_VIEWS.has(view) ? 'work' : ''}`}>
         {/* The offline banner sits above the page and pushes it down (18); the Inbox draws its own. */}
         {isMobile && view !== 'inbox' && <OfflineBanner onView={() => setView('inbox')} />}
+        <WorkReminders profile={profile} view={view} detailId={detailId} />
         <div className="contents lg:block lg:flex-1 lg:min-h-0">{renderMain()}</div>
       </main>
       </div>

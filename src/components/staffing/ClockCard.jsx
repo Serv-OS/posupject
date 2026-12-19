@@ -52,6 +52,11 @@ export default function ClockCard({ profile }) {
   }, [profile.id]);
 
   useEffect(() => { load(); }, [load]);
+  // The top bar can clock you in too (WorkReminders); follow it.
+  useEffect(() => {
+    window.addEventListener('clock-changed', load);
+    return () => window.removeEventListener('clock-changed', load);
+  }, [load]);
   // Ticking clock while on shift, so the elapsed figure is alive.
   useEffect(() => {
     if (!punch) return undefined;
@@ -71,6 +76,7 @@ export default function ClockCard({ profile }) {
     };
     const { error: e } = await supabase.rpc('punch', { p_action: action, p_note: null, p_evidence: evidence });
     if (e) setError(e.message.replace(/^.*?:\s*/, ''));
+    window.dispatchEvent(new Event('clock-changed'));
     await load();
     setBusy(false);
   };
