@@ -25,10 +25,25 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.json().catch(() => ({}));
-  const month = String(body?.month || "");
-  if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Pick a month." }, 400);
   const secret = Deno.env.get("CRM_BILLING_SECRET") || "";
   if (!secret) return json({ error: "The link to ServOS is not set up." }, 503);
+
+  // 19 Dec 2026: what each card type really costs us, from the last 90 days of
+  // Adyen's reports (payments-admin crm_card_costs), for quotes. Same sign in.
+  if (body?.costs === true) {
+    let rc: Response;
+    try {
+      rc = await fetch(SERVOS_URL(), { method: "POST", headers: { "Content-Type": "application/json", "x-servos-billing-secret": secret }, body: JSON.stringify({ action: "crm_card_costs" }) });
+    } catch (e) {
+      return json({ error: `ServOS could not be reached: ${(e as Error).message}` }, 502);
+    }
+    const d = await rc.json().catch(() => ({}));
+    if (!rc.ok || !d?.ok) return json({ error: d?.error || `ServOS answered ${rc.status}` }, 502);
+    return json({ ok: true, from: d.from, to: d.to, read: d.read, buy: d.buy, regions: d.regions || {} });
+  }
+
+  const month = String(body?.month || "");
+  if (!/^\d{4}-\d{2}$/.test(month)) return json({ error: "Pick a month." }, 400);
 
   let r: Response;
   try {

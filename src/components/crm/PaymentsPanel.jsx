@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { CreditCard, Plus, X, TrendingUp, Banknote, PiggyBank } from 'lucide-react';
 import ProcessingAccountDrawer from './ProcessingAccountDrawer.jsx';
 import CardVolumeCard from './CardVolumeCard.jsx';
-import { loadCostTemplate, costFor, costExplain, regionForCountry, defaultMarkupFor } from '../../lib/cardCosts';
+import { loadTypedCostTemplate, loadRealCosts, mergeRealCosts, costFor, costExplain, regionForCountry, defaultMarkupFor } from '../../lib/cardCosts';
 import { STATEMENT_LINES, blankStatement, statementTotals, statementToRates } from '../../lib/statement';
 import { fmtMoney, fmtMoney0, currencySymbol, sumByCurrency, fmtByCurrency } from '../../lib/money';
 import { toDayISO } from '../../lib/day';
@@ -87,6 +87,14 @@ export function rowCalc(r = {}) {
     currentEff: vol > 0 ? currentCost / vol * 100 : cur,   // true rate incl. txn fee
     ourEff: vol > 0 ? ourCost / vol * 100 : our,
   };
+}
+// 19 Dec 2026: the lowest Our % that still covers what the card costs us at
+// this row's average payment, keeping Our txn as typed. Null when unknown.
+export function breakEvenPct(r = {}, avg) {
+  const a = Number(avg || 0);
+  if (!(a > 0) || r.buy_rate_pct === '' || r.buy_rate_pct == null) return null;
+  const v = Number(r.buy_rate_pct) + (Number(r.buy_txn_fee || 0) - Number(r.our_txn_fee || 0)) / a;
+  return Math.ceil(v * 100) / 100;
 }
 // A row counts toward totals only once it's been PRICED (an "our rate" is set).
 // Unpriced rows still carry split volume but shouldn't read as cost/loss.
@@ -406,7 +414,11 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
   const { m0, m2 } = moneyFor(ccy);
   useEffect(() => {
     let live = true;
-    loadCostTemplate(supabase, region).then(t => {
+    // Two steps (19 Dec 2026). The typed costs come back at once and fill the
+    // card. The real costs (about 90 days of Adyen reports) take longer; when
+    // they land they replace only the cost cells still holding the typed figure
+    // or nothing, so whatever someone typed in the meantime stays.
+    loadTypedCostTemplate(supabase, region).then(t => {
       if (!live) return;
       setTemplate(t);
       // A new card starts on the template's costs. An EXISTING card takes them
@@ -414,8 +426,8 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
       // read as a zero buy cost, so margin looked bigger than it was. Only
       // blank cells are filled, so a saved rate always wins, and this is safe
       // whichever of the two loads lands first.
-      if (!ratesFrom) { setRates(emptyRates(t)); return; }
-      setRates(prev => Object.fromEntries(RATE_CATEGORIES.map(c => {
+      if (!ratesFrom) setRates(emptyRates(t));
+      else setRates(prev => Object.fromEntries(RATE_CATEGORIES.map(c => {
         const cost = costFor(t, c.key);
         const r = prev[c.key] || {};
         const fill = (cur, v) => (cur === '' || cur == null ? (v == null ? '' : String(v)) : cur);
@@ -424,6 +436,21 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
           buy_txn_fee: fill(r.buy_txn_fee, cost.buyTxn),
           split: fill(r.split, cost.split) }];
       })));
+      loadRealCosts(supabase).then(real => {
+        if (!live || !real) return;
+        const merged = mergeRealCosts(t, real, region);
+        setTemplate(merged);
+        // An existing card keeps its saved costs; the banner offers today's.
+        if (ratesFrom) return;
+        setRates(prev => Object.fromEntries(RATE_CATEGORIES.map(c => {
+          const was = costFor(t, c.key), now = costFor(merged, c.key);
+          const r = prev[c.key] || {};
+          const swap = (cur, old, v) => (cur === '' || cur == null || String(cur) === String(old ?? '') ? (v == null ? '' : String(v)) : cur);
+          return [c.key, { ...r,
+            buy_rate_pct: swap(r.buy_rate_pct, was.buy, now.buy),
+            buy_txn_fee: swap(r.buy_txn_fee, was.buyTxn, now.buyTxn) }];
+        })));
+      });
     });
     return () => { live = false; };
   }, [region, ratesFrom]);
@@ -459,6 +486,13 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
   }, [ratesFrom]);
 
   const channelTotal = (ch) => ch === 'cp' ? f.cp_volume : f.cnp_volume;
+  // Saved costs that differ from today's (real where we have the payments).
+  const staleCosts = !ratesFrom || !template ? [] : RATE_CATEGORIES.filter(c => {
+    const cost = costFor(template, c.key);
+    const r = rates[c.key] || {};
+    if (cost.buy == null || r.buy_rate_pct === '' || r.buy_rate_pct == null) return false;
+    return Math.abs(Number(r.buy_rate_pct) - cost.buy) > 0.005 || Math.abs(Number(r.buy_txn_fee || 0) - Number(cost.buyTxn || 0)) > 0.05;
+  });
 
   const save = async () => {
     if (!f.company_id) { alert('Pick a customer (company)'); return; }
@@ -520,9 +554,14 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
   // live preview: derive each row's volume/txns from the channel totals + split + avg txn
   const totals = accountSavings(RATE_CATEGORIES.map(c => ({ ...rates[c.key], ...deriveRow(channelTotal(c.channel), rates[c.key].split, f.avg_txn_size) })));
   const splitSum = (ch) => catsForChannel(ch).reduce((s, c) => s + (Number(rates[c.key].split) || 0), 0);
-  // Flag any priced row where we'd charge below our own buy cost (rate or per-txn) — usually a pence/pounds mistake.
+  // Flag any priced row that loses money at this card's average payment. Cell
+  // by cell (our % under cost %, or our txn under cost txn) flagged debit at
+  // 2.09% + 15c as a loss when it makes 34c on a $35 payment, and missed nothing
+  // useful. With no volume yet, fall back to the cell check.
   const belowCost = RATE_CATEGORIES.filter(c => {
     const r = rates[c.key]; if (!isPriced(r)) return false;
+    const d = deriveRow(channelTotal(c.channel), r.split, f.avg_txn_size);
+    if (d.monthly_volume && d.monthly_txns) return rowCalc({ ...r, ...d }).margin < 0;
     const rateUnder = Number(r.our_rate_pct) < Number(r.buy_rate_pct);
     const txnUnder = r.our_txn_fee !== '' && r.our_txn_fee != null && Number(r.our_txn_fee) < Number(r.buy_txn_fee);
     return rateUnder || txnUnder;
@@ -572,6 +611,12 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
             defaultDebitShare={costFor(template, 'cp_vm_debit').split ?? 55}
             onApply={applyStatement} />
 
+          {staleCosts.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 flex items-center gap-3">
+              <span className="flex-1">The costs saved on this card are not what these cards cost us today ({staleCosts.map(c => `${c.channelLabel} ${c.label}`).join(', ')}). The "we earn" figures below use the saved costs until you update them.</span>
+              <button onClick={applyTemplate} className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-semibold whitespace-nowrap">Use today's costs</button>
+            </div>
+          )}
           {CHANNELS.map(ch => <RateChannel key={ch.key} ch={ch} rates={rates} setRate={setRate} channelTotal={channelTotal(ch.key)} avgTxn={f.avg_txn_size} splitSum={splitSum(ch.key)} ccy={ccy} template={template} />)}
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -589,7 +634,7 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
           </div>
           {belowCost.length > 0 && (
             <div className="rounded-xl border border-red-300 bg-red-50 p-3 text-xs text-red-700">
-              ⚠ You're priced <b>below what the card costs us</b> on: {belowCost.map(c => `${c.channelLabel} ${c.label}`).join(', ')}. TXN fees are in <b>{minor === 'c' ? 'cents' : 'pence'}</b> — enter <b>8</b> for 8{minor} (not 0.08). Make sure Our % ≥ Cost % and Our txn ≥ Cost txn.
+              You lose money on: <b>{belowCost.map(c => `${c.channelLabel} ${c.label}`).join(', ')}</b>. The "We make/mo" column shows the Our % each one needs. Txn fees are in <b>{minor === 'c' ? 'cents' : 'pence'}</b>: enter <b>8</b> for 8{minor}, not 0.08.
             </div>
           )}
           <CostBuildUp template={template} region={region} minor={minor} />
@@ -632,14 +677,14 @@ function CostBuildUp({ template, region, minor }) {
             ? 'we do not sell this card type here'
             : c.ic === null
               ? 'nothing set, so this card type shows no cost'
-              : `${c.ic}% + ${c.icTxn}${minor} ${key === 'cp_amex' ? 'Amex wholesale rate' : 'interchange'}, plus ${mk.rate_pct}% + ${mk.txn_minor}${minor} from our acquirer = ${c.buy}% + ${c.buyTxn}${minor}`}</span>
+              : `${costExplain(template, key, minor)} = ${c.buy}% + ${c.buyTxn}${minor}${c.source === 'real' ? ` · real, from ${Number(c.payments).toLocaleString('en-GB')} payments` : ' · typed in, not enough real payments yet'}`}</span>
         </div>
       ))}
       <div className="pt-1">
         {anyFixedInterchange
           ? <>Interchange here has a <b>per-transaction</b> part as well as a percentage. In the US that is the Durbin cap, 21c plus a 1c fraud adjustment on regulated debit, which is why the fixed cost looks large next to the UK. That part is interchange passed straight through, not our margin.</>
-          : <>Interchange here is a <b>percentage only</b>, capped and with nothing per transaction, so the entire per-transaction cost is our acquirer's {mk.txn_minor}{minor}.</>}
-        {' '}Amex is a three-party network, so its figure is a wholesale discount rate rather than interchange. Our acquirer's markup is all in above both, so scheme fees sit inside it and are never added again.
+          : <>Interchange here is a <b>percentage only</b>, capped and with nothing per transaction. The fixed cost is scheme fees (about 1{minor}) plus FranPOS's {mk.txn_minor}{minor}.</>}
+        {' '}Under our FranPOS agreement interchange, scheme fees and Adyen's own fee are all passed on at cost, and FranPOS adds {mk.rate_pct}% + {mk.txn_minor}{minor} on top. All four are in the cost. Where we have enough real payments the figures come from Adyen's own reports for the last 90 days.
       </div>
     </div>
   );
@@ -663,7 +708,7 @@ function RateChannel({ ch, rates, setRate, channelTotal, avgTxn, splitSum, ccy =
         <div className={`text-[10px] font-mono ${Math.round(splitSum) === 100 ? 'text-dim' : 'text-amber-600'}`}>split {splitSum}%{Math.round(splitSum) !== 100 ? ' — should total 100' : ''}</div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px]">
+        <table className="w-full min-w-[960px]">
           <thead>
             <tr className="text-[9px] font-mono font-bold uppercase tracking-[0.1em] text-dim">
               <th className="text-left font-bold pb-1.5">Card type</th>
@@ -677,6 +722,7 @@ function RateChannel({ ch, rates, setRate, channelTotal, avgTxn, splitSum, ccy =
               <th className="font-bold pb-1.5 px-1">Our txn {minor}</th>
               <th className="font-bold pb-1.5 px-1">Cost txn {minor}</th>
               <th className="font-bold pb-1.5 pl-2 text-right">Saves/mo</th>
+              <th className="font-bold pb-1.5 pl-2 text-right">We make/mo</th>
             </tr>
           </thead>
           <tbody>
@@ -703,6 +749,14 @@ function RateChannel({ ch, rates, setRate, channelTotal, avgTxn, splitSum, ccy =
                       filled from a statement would flatter itself the moment it
                       was imported. The totals already skip unpriced rows. */}
                   <td className={`pl-2 text-right text-sm font-semibold tabular-nums ${calc.saving < -0.5 ? 'text-red-600' : 'text-emerald-600'}`}>{calc.vol && isPriced(r) ? m0(calc.saving) : '—'}</td>
+                  {/* What this row makes us after every cost. Red when it loses,
+                      with the Our % it needs to break even at this ticket size. */}
+                  <td className={`pl-2 text-right text-sm font-semibold tabular-nums ${calc.margin < 0 ? 'text-red-600' : 'text-amber-600'}`}>
+                    {calc.vol > 0 && isPriced(r) && r.buy_rate_pct !== '' ? m0(calc.margin) : '—'}
+                    {calc.vol > 0 && isPriced(r) && calc.margin < 0 && breakEvenPct(r, calc.avg) != null && (
+                      <div className="text-[10px] font-normal">needs {breakEvenPct(r, calc.avg)}%</div>
+                    )}
+                  </td>
                 </tr>
               );
             })}
@@ -726,7 +780,9 @@ function CostTemplates({ profile, onEdit, editing, onClose }) {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [missing, setMissing] = useState(false);
+  const [real, setReal] = useState(null);
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
+  useEffect(() => { let on = true; loadRealCosts(supabase).then(d => { if (on) setReal(d); }); return () => { on = false; }; }, []);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('processing_cost_templates')
@@ -752,8 +808,11 @@ function CostTemplates({ profile, onEdit, editing, onClose }) {
       ) : (
         <div className="divide-y divide-bdr/60">
           {['UK', 'US'].map(region => {
-            const t = current(region);
+            const typed = current(region);
+            // What a quote uses: real costs where we have the payments, typed otherwise.
+            const t = typed && (real ? mergeRealCosts({ rows: typed.rows, markup: typed.markup }, real, region) : typed);
             const versions = rows.filter(r => r.region_code === region).length;
+            const realKeys = t ? RATE_CATEGORIES.filter(c => costFor(t, c.key).source === 'real') : [];
             return (
               <div key={region} className="px-5 py-3 flex items-center gap-3">
                 <span className="text-sm font-semibold text-paper w-8">{region}</span>
@@ -769,14 +828,19 @@ function CostTemplates({ profile, onEdit, editing, onClose }) {
                         return `${c.label} ${cost.buy == null ? '—' : `${cost.buy}% + ${cost.buyTxn}${u}`}`;
                       }).join(' · ')}
                     </span>
-                    <span className="text-[10px] text-dim">from {new Date(t.effective_from + 'T00:00:00').toLocaleDateString('en-GB')} · {versions} version{versions === 1 ? '' : 's'}</span>
+                    <span className="text-[10px] text-dim text-right">
+                      {realKeys.length > 0 && real
+                        ? <>real from Adyen: {realKeys.reduce((n, c) => n + Number(costFor(t, c.key).payments || 0), 0).toLocaleString('en-GB')} payments, {new Date(real.from).toLocaleDateString('en-GB')} to {new Date(real.to).toLocaleDateString('en-GB')}<br /></>
+                        : <>typed in, no real payments yet<br /></>}
+                      typed from {new Date(typed.effective_from + 'T00:00:00').toLocaleDateString('en-GB')} · {versions} version{versions === 1 ? '' : 's'}
+                    </span>
                   </>
                 ) : (
                   <span className="text-xs text-amber-600 flex-1">Not set up, so {region} rate cards start with no costs and show no margin.</span>
                 )}
                 {canWrite && (
-                  <button onClick={() => onEdit({ region, from: t })} className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-ember/15 text-ember-deep border border-ember/25 hover:bg-ember/25">
-                    {t ? 'New version' : 'Set up'}
+                  <button onClick={() => onEdit({ region, from: typed })} className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-ember/15 text-ember-deep border border-ember/25 hover:bg-ember/25">
+                    {typed ? 'New version' : 'Set up'}
                   </button>
                 )}
               </div>

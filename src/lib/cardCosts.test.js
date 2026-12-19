@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { costFor, costExplain, regionForCountry, DEFAULT_MARKUP, defaultMarkupFor } from './cardCosts.js';
+import { costFor, costExplain, regionForCountry, DEFAULT_MARKUP, defaultMarkupFor, mergeRealCosts, DEFAULT_ADYEN_FEE } from './cardCosts.js';
 
 // UK consumer debit is capped at 0.20% with no fixed interchange.
 // Our acquirer adds 0.10% + 5p, so we buy it at 0.30% + 5p.
@@ -92,26 +92,24 @@ describe('costFor', () => {
 
 describe('costExplain', () => {
   it('shows a rep exactly where the buy rate came from', () => {
-    expect(costExplain(UK, 'cp_vm_debit')).toBe('0.2% + 0p interchange, plus 0.1% + 3p acquirer');
+    expect(costExplain(UK, 'cp_vm_debit')).toBe('0.2% + 0p interchange, plus 0.1% + 3p FranPOS');
   });
   it('names the scheme layer when the region is charged one separately', () => {
     const US = { markup: { rate_pct: 0.10, txn_minor: 5 },
       rows: { cp_vm_credit: { ic_rate_pct: 2.29, ic_txn_minor: 4, scheme_rate_pct: 0.14, scheme_txn_minor: 2 } } };
     expect(costExplain(US, 'cp_vm_credit', 'c'))
-      .toBe('2.29% + 4c interchange, plus 0.14% + 2c scheme fees, plus 0.1% + 5c acquirer');
+      .toBe('2.29% + 4c interchange, plus 0.14% + 2c scheme fees, plus 0.1% + 5c FranPOS');
   });
   it('says plainly when nothing is set', () => {
     expect(costExplain(UK, 'cnp_amex')).toBe('No interchange set for this card type');
   });
 });
 
-// The acquirer's fixed fee is 5 CENTS, which is about 3 PENCE. Swapping the
-// unit instead of converting the money put 5p on every UK card, and UK
-// interchange has no per-transaction element, so that fee IS the whole fixed
-// cost — being two thirds out on it is being two thirds out on the row.
+// FranPOS's fixed fee is 2p in pounds and 5c in dollars (signed agreement,
+// 8 Dec 2026, Schedule 1). Never the same number in both.
 describe('defaultMarkupFor', () => {
-  it('is 3p in the UK and 5c in the US, not the same number in both', () => {
-    expect(defaultMarkupFor('UK')).toEqual({ rate_pct: 0.10, txn_minor: 3 });
+  it('is 2p in the UK and 5c in the US, not the same number in both', () => {
+    expect(defaultMarkupFor('UK')).toEqual({ rate_pct: 0.10, txn_minor: 2 });
     expect(defaultMarkupFor('US')).toEqual({ rate_pct: 0.10, txn_minor: 5 });
     expect(defaultMarkupFor('UK').txn_minor).not.toBe(defaultMarkupFor('US').txn_minor);
   });
@@ -125,5 +123,61 @@ describe('regionForCountry', () => {
     expect(regionForCountry('US')).toBe('US');
     expect(regionForCountry('GB')).toBe('UK');
     expect(regionForCountry(null)).toBe('UK');
+  });
+});
+
+// 19 Dec 2026: real costs from Adyen's reports, fed in by ServOS.
+const REAL = {
+  from: '2026-09-20T00:00:00Z', to: '2026-12-19T00:00:00Z', read: 70000,
+  buy: { percent: 0.1, fixedMinor: 5, fixedByCurrency: { GBP: 2, USD: 5, EUR: 5 } },
+  regions: {
+    UK: { currency: 'GBP', rows: {
+      cp_vm_debit: { real: true, payments: 47738, avg_ticket_minor: 730, ic_rate_pct: 0.213, ic_txn_minor: 0, scheme_rate_pct: 0.03, scheme_txn_minor: 0.93, adyen_rate_pct: 0.097, adyen_txn_minor: 0 },
+      cnp_amex: { real: false, payments: 12 },
+    } },
+    US: { currency: 'USD', rows: {} },
+  },
+};
+
+describe('mergeRealCosts', () => {
+  it('uses real costs where there are enough payments, all four layers', () => {
+    const t = mergeRealCosts(UK, REAL, 'UK');
+    const c = costFor(t, 'cp_vm_debit');
+    expect(c.source).toBe('real');
+    expect(c.payments).toBe(47738);
+    expect(c.ic).toBe(0.213);
+    expect(c.scheme).toBe(0.03);
+    expect(c.adyen).toBe(0.097);
+    expect(c.markup).toEqual({ rate_pct: 0.1, txn_minor: 2 });
+    expect(c.buy).toBe(0.44);       // 0.213 + 0.03 + 0.097 + 0.1
+    expect(c.buyTxn).toBe(2.93);    // 0 + 0.93 + 0 + 2
+    expect(costExplain(t, 'cp_vm_debit')).toMatch(/Adyen fee, plus 0.1% \+ 2p FranPOS$/);
+  });
+
+  it('never prices a typed row as if scheme fees and Adyen fee did not exist', () => {
+    const t = mergeRealCosts(UK, REAL, 'UK');
+    const c = costFor(t, 'cp_vm_credit');  // typed 0.30, no real rows
+    expect(c.source).toBe('typed');
+    expect(c.scheme).toBe(0.03);
+    expect(c.adyen).toBe(0.097);           // borrowed from the real UK rows
+    expect(c.buy).toBe(0.527);
+  });
+
+  it('US with no real payments: typed interchange plus scheme 0.14% + 2c and Adyen 0.10%', () => {
+    const US = { markup: { rate_pct: 0.10, txn_minor: 5 }, rows: {
+      cp_vm_credit: { ic_rate_pct: 2.29, ic_txn_minor: 4 }, cp_amex: { ic_rate_pct: 2.5, ic_txn_minor: 10 } } };
+    const t = mergeRealCosts(US, REAL, 'US');
+    const c = costFor(t, 'cp_vm_credit');
+    expect(c.buy).toBe(2.63);       // 2.29 + 0.14 + 0.10 + 0.10
+    expect(c.buyTxn).toBe(11);      // 4 + 2 + 0 + 5
+    const a = costFor(t, 'cp_amex');
+    expect(a.scheme).toBe(0);       // Amex is not on the Visa and Mastercard schedule
+    expect(a.adyen).toBe(DEFAULT_ADYEN_FEE.rate_pct);
+  });
+
+  it('leaves a card type we do not sell alone, and returns the template as is with no real data', () => {
+    const t0 = { markup: DEFAULT_MARKUP, rows: { cp_amex: { not_offered: true } } };
+    expect(costFor(mergeRealCosts(t0, REAL, 'UK'), 'cp_amex').offered).toBe(false);
+    expect(mergeRealCosts(UK, null, 'UK')).toBe(UK);
   });
 });
