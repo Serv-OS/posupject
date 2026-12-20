@@ -81,6 +81,33 @@ CORE = [
 for c in CORE:
     rows.append(dict(c, internal_only=False, ref=CORE_REF, first_line=True))
 
+# Ticket 1074 (20 Dec 2026): the chat told a venue to cash up from "Till functions", a button
+# that does not exist, and said "till" to a customer. Same changes as migration 147.
+DRAWER = ('on the POS order screen, tap the cash drawer button at the top (it shows your drawer\'s name, '
+          'for example Drawer 1)')
+FIXED = {
+    'Till functions': dict(title='Cash drawer menu', answer=(
+        'No sale, Pay in, Pay out, Cash drop, Cash up, X report, Gift card and Record waste; every cash movement is recorded. '
+        f'Where to find it: {DRAWER}. Only staff allowed to open the drawer see the button.')),
+    'Cash up': dict(answer=(
+        'Count the cash by note and coin or enter a quick total; it shows the expected amount and any difference, pops the drawer, '
+        f'prints the Z report and signs you out. Where to find it: {DRAWER}, then tap Cash up. Only staff allowed to open the drawer '
+        'see the button. If no drawer is linked to this POS, link one in Back Office, Hardware, Cash drawers.')),
+}
+
+def pos_words(s):
+    s = re.sub(r'\bTill functions\b', 'the cash drawer button at the top of the POS order screen', s)
+    s = re.sub(r'\b[Tt]ills\b', 'POS devices', s)
+    return re.sub(r'\b[Tt]ill\b', 'POS', s)
+
+for r in rows:
+    fix = FIXED.get(r['title'])
+    if fix and r['ref'] == FEATURES_REF:
+        r.update(fix)
+    for k in ('title', 'question', 'answer'):
+        r[k] = pos_words(r[k])
+assert not any(re.search(r'\btills?\b|till functions', r[k], re.I) for r in rows for k in ('title', 'question', 'answer'))
+
 def lit(s):
     return "'" + str(s).replace("'", "''") + "'"
 
