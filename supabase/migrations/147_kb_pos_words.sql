@@ -18,7 +18,7 @@ update public.kb_docs
  where title in ('Till functions', 'Cash drawer menu') and source = 'doc';
 
 update public.kb_docs
-   set answer = 'Count the cash by note and coin or enter a quick total; it shows the expected amount and any difference, pops the drawer, prints the Z report and signs you out. Where to find it: on the POS order screen, tap the cash drawer button at the top (it shows your drawer''s name, for example Drawer 1), then tap Cash up. Only staff allowed to open the drawer see the button. If no drawer is linked to this POS, link one in Back Office, Hardware, Cash drawers.'
+   set answer = 'Count the cash by note and coin or enter a quick total; it shows the expected amount and any difference, pops the drawer, prints the Z report and signs you out. You can do it in two places. On the POS: on the order screen, tap the cash drawer button at the top (it shows your drawer''s name, for example Drawer 1), then tap Cash up; only staff allowed to open the drawer see the button. In Back Office: Hardware, Cash drawers, then Cash up on that drawer. When every drawer is cashed up, close the day in Back Office, Reports, Close day.'
  where title = 'Cash up' and source = 'doc';
 
 -- 2. Every other "Till functions" is the same menu.
@@ -38,4 +38,4 @@ select 'no Till functions left' as check_name, not exists (select 1 from public.
 union all
 select 'no till left', not exists (select 1 from public.kb_docs where title ~* '\mtills?\M' or question ~* '\mtills?\M' or answer ~* '\mtills?\M')
 union all
-select 'cash up says the drawer button', exists (select 1 from public.kb_docs where title = 'Cash up' and answer ilike '%cash drawer button at the top%');
+select 'cash up says POS and Back Office', exists (select 1 from public.kb_docs where title = 'Cash up' and answer ilike '%cash drawer button at the top%' and answer ilike '%Hardware, Cash drawers%');

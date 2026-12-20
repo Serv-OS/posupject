@@ -91,8 +91,10 @@ FIXED = {
         f'Where to find it: {DRAWER}. Only staff allowed to open the drawer see the button.')),
     'Cash up': dict(answer=(
         'Count the cash by note and coin or enter a quick total; it shows the expected amount and any difference, pops the drawer, '
-        f'prints the Z report and signs you out. Where to find it: {DRAWER}, then tap Cash up. Only staff allowed to open the drawer '
-        'see the button. If no drawer is linked to this POS, link one in Back Office, Hardware, Cash drawers.')),
+        'prints the Z report and signs you out. You can do it in two places. On the POS: on the order screen, tap the cash drawer '
+        'button at the top (it shows your drawer\'s name, for example Drawer 1), then tap Cash up; only staff allowed to open the '
+        'drawer see the button. In Back Office: Hardware, Cash drawers, then Cash up on that drawer. When every drawer is cashed up, '
+        'close the day in Back Office, Reports, Close day.')),
 }
 
 def pos_words(s):
