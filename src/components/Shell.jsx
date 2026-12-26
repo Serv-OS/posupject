@@ -511,10 +511,12 @@ export default function Shell({ session }) {
           <NotificationBell profile={profile} onNavigate={navigateTo} />
         </div>
       </div>
+      {/* Above <main>, not inside it: on a phone the page fills main's full height, so a bar
+          inside main pushed the bottom of the page (the ticket reply box) out of reach (0.78.5). */}
+      <WorkReminders profile={profile} view={view} detailId={detailId} />
       <main className={`flex-1 min-w-0 overflow-hidden lg:flex lg:flex-col ${WORK_VIEWS.has(view) ? 'work' : ''}`}>
         {/* The offline banner sits above the page and pushes it down (18); the Inbox draws its own. */}
         {isMobile && view !== 'inbox' && <OfflineBanner onView={() => setView('inbox')} />}
-        <WorkReminders profile={profile} view={view} detailId={detailId} />
         <div className="contents lg:block lg:flex-1 lg:min-h-0">{renderMain()}</div>
       </main>
       </div>
