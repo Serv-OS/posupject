@@ -17,6 +17,7 @@ import { downloadInvoicePdf, creditNotePdf } from '../../lib/invoicePdf';
 import { savableLines, namelessWithValue, invoiceTotals } from '../../lib/invoiceLines';
 import { stageLines } from '../../lib/invoiceStages';
 import { autopayChip } from '../../lib/billingCards';
+import { cardPayments, paidBySummary } from '../../lib/paidBy';
 import {
   canRaiseCredit, balanceDue, amountPaid, creditState, creditNoteLabel, creditNoteStatusLabel, creditNoteStatusKind,
   cancelCreditEffect, overpaidAdvice, overpaidNotOnCredit, REFUND_METHODS, REASON_MIN, REASON_MAX, CREDITABLE_STATUSES,
@@ -78,6 +79,10 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
   // the history are not shown.
   const [history, setHistory] = useState([]);
   const [historyReady, setHistoryReady] = useState(false);
+  // Adyen's own record of each card payment on this invoice (card, last 4,
+  // when). Owner only by RLS; for anyone else it stays [] and the card line
+  // still shows, just without the card details.
+  const [cardEvents, setCardEvents] = useState([]);
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
   const isOwner = profile.role === 'owner';
 
@@ -135,6 +140,13 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
     setHistoryReady(true);
   }, [invoiceId]);
 
+  const loadCardEvents = useCallback(async () => {
+    const r = await supabase.from('adyen_events')
+      .select('psp_reference, event_code, success, payload, created_at')
+      .eq('merchant_reference', `inv-${invoiceId}`).order('created_at', { ascending: true });
+    setCardEvents(r.error ? [] : (r.data || []));
+  }, [invoiceId]);
+
   const load = useCallback(async () => {
     const [i, li, c, l, ct, st, pr, sk, cn] = await Promise.all([
       supabase.from('invoices').select('*').eq('id', invoiceId).single(),
@@ -163,8 +175,8 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
     setSettingsRow(st.data || {});
     loadRegions().then(setRegions);
     loadAllocations(cn.error ? [] : cn.data, i.data);
-    loadHistory();
-  }, [invoiceId, loadAllocations, loadHistory]);
+    loadHistory(); loadCardEvents();
+  }, [invoiceId, loadAllocations, loadHistory, loadCardEvents]);
   useEffect(() => { load(); }, [load]);
 
   // After a credit note or applied credit action: the notes, the invoice's
@@ -184,8 +196,8 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
       setInv(p => (p ? { ...p, amount_credited, amount_allocated, status, amount_paid, paid_at, updated_at } : i.data));
     }
     loadAllocations(cn.error ? [] : cn.data, i.data);
-    loadHistory();
-  }, [invoiceId, loadAllocations, loadHistory]);
+    loadHistory(); loadCardEvents();
+  }, [invoiceId, loadAllocations, loadHistory, loadCardEvents]);
 
   // US sales tax by the site's state (1 Dec 2026): California at the address's exact rate on hardware.
   // Called before the loading return below: a hook must run on every render.
@@ -249,6 +261,9 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
   const creditLeft = round2(issuedNotes.reduce((s, c) => s + creditAvailable(c), 0));
   const liveInv = { ...inv, total };
   const paidSoFar = amountPaid(liveInv);
+  // How the money came in, in words: card through Adyen, or marked paid by hand.
+  const cards = savedInv ? cardPayments(savedInv, cardEvents) : [];
+  const paidBy = paidSoFar > 0 && savedInv ? paidBySummary(savedInv, cardEvents, historyReady ? history : []) : null;
   // A balance line only when it says something: there is credit, or part has
   // been paid and some is still owed (a deposit). A plain paid invoice already
   // reads Total then Paid, and "Balance due 0.00" under that is noise.
@@ -891,6 +906,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                     </span>
                   </div>
                 ) : paidSoFar > 0 && <div className="flex justify-between text-emerald-600 font-semibold"><span>Paid</span><span className="tabular-nums">{m(paidSoFar)}</span></div>}
+                {paidBy && <div className="text-xs text-emerald-700 text-right">Paid by: {paidBy}</div>}
                 {credited > 0 && <div className="flex justify-between text-violet-700"><span>Credited</span><span className="tabular-nums">-{m(credited)}</span></div>}
                 {activeIn.map(a => (
                   <div key={a.id} className="flex justify-between gap-2 text-violet-700">
@@ -916,6 +932,30 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
               </div>
             </div>
           </div>
+
+          {/* Each card payment, with what Adyen told us about it. */}
+          {cards.length > 0 && (
+            <div className="glass-card rounded-2xl p-5 space-y-2">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className={label + ' !mb-0'}>Card payments</span>
+                <span className="text-xs text-dim font-mono">({cards.length})</span>
+              </div>
+              {cards.map(c => (
+                <div key={c.psp} className="rounded-xl border border-bdr px-3 py-2 space-y-1">
+                  <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-xs">
+                    <span className="font-semibold text-paper">
+                      {c.brand ? `${c.brand}${c.last4 ? ` ending ${c.last4}` : ''}` : 'Card'}
+                    </span>
+                    <span className="text-muted">through {c.provider}{c.how === 'saved' ? ', saved card taken automatically' : c.how === 'link' ? ', paid by the customer on the pay link' : ''}</span>
+                    {c.at && <span className="text-muted">{fmtWhen(c.at, cur)}</span>}
+                    {c.refunded && <span className="text-red-600 font-semibold">Refunded</span>}
+                    {c.amount != null && <span className="ml-auto font-mono tabular-nums text-sm text-paper font-semibold whitespace-nowrap">{money(c.amount, c.currency || cur)}</span>}
+                  </div>
+                  <div className="text-[11px] text-dim font-mono break-all">{c.provider} reference {c.psp}</div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Every change to the amount received: Mark paid and Change. */}
           {historyReady && history.length > 0 && (
