@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { costFor } from '../../lib/catalogue';
-import { ShoppingCart, Plus, X, Truck, Trash2, Send, ExternalLink } from 'lucide-react';
+import { ShoppingCart, Plus, X, Truck, Trash2, Send, ExternalLink, KeyRound, Copy, Eye, EyeOff } from 'lucide-react';
+import { codeFor } from '../../lib/orderHardware';
 import { loadRegions } from '../../lib/region';
 import { supplierFor, paymentLine, greeting, payState } from '../../../supabase/functions/_shared/poText.ts';
 import { parseSerials, receiveShipment, fmtCost, supplierCurrency, shipmentCurrency, shippedByProduct } from '../../lib/inventoryOps';
@@ -29,6 +30,7 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
   const [editSupplier, setEditSupplier] = useState(null);
   const [sending, setSending] = useState(null);       // order -> send to supplier modal
   const [regions, setRegions] = useState([]);
+  const [logins, setLogins] = useState([]);         // owner only (RLS): supplier website logins
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
 
   useEffect(() => { load(); loadRegions().then(setRegions); }, []);
@@ -37,9 +39,10 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
       supabase.from('inv_orders').select('*, lines:inv_order_lines(*)').order('created_at', { ascending: false }),
       supabase.from('inv_shipments').select('*, lines:inv_shipment_lines(*), warehouse:inv_warehouses(name)').order('created_at', { ascending: false }),
       supabase.from('inv_suppliers').select('*').order('name'),
-      supabase.from('products').select('id, name, inv_category, default_price, cost_price, cost_price_usd, cost_tax_rate').eq('active', true).order('name'),
+      supabase.from('products').select('id, name, inv_category, default_price, cost_price, cost_price_usd, cost_tax_rate, sku, sku_us').eq('active', true).order('name'),
       supabase.from('inv_warehouses').select('*'),
     ]);
+    if (profile.role === 'owner') supabase.from('inv_supplier_logins').select('*').then(r => setLogins(r.data || []));
     setOrders(o.data || []); setShipments(sh.data || []); setSuppliers(su.data || []);
     setProducts(p.data || []); setWarehouses(w.data || []);
   };
@@ -47,7 +50,9 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
   const transit = shipments.filter(s => s.status === 'in_transit');
   const shipHistory = shipments.filter(s => s.status !== 'in_transit');
 
-  const TABS = [['orders', `Purchase Orders (${orders.length})`], ['transit', `In Transit (${transit.length})`],
+  const toOrder = orders.filter(o => !o.sent_at && o.status !== 'cancelled' && o.status !== 'received');
+  const supplierOf = (o) => suppliers.find(s => s.id === o.supplier_id) || suppliers.find(s => String(s.name || '').trim().toLowerCase() === String(o.supplier_name || '').trim().toLowerCase());
+  const TABS = [['to_order', `To order (${toOrder.length})`], ['orders', `Purchase Orders (${orders.length})`], ['transit', `In Transit (${transit.length})`],
     ['shiphist', 'Shipment History'], ['suppliers', `Suppliers (${suppliers.length})`]];
 
   return (
@@ -135,6 +140,18 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
           })}
           {tab === 'orders' && orders.length === 0 && <Empty>No purchase orders yet.</Empty>}
 
+          {tab === 'to_order' && toOrder.map(o => (
+            <ToOrderCard key={o.id} o={o} supplier={supplierOf(o)} products={products} login={logins.find(l => l.supplier_id === o.supplier_id && l.region === (o.region === 'US' ? 'US' : 'UK'))}
+              isOwner={profile.role === 'owner'} canWrite={canWrite} ccy={supplierCurrency(suppliers, o)}
+              onSend={() => setSending(o)}
+              onOrdered={async () => {
+                const sup = supplierFor(supplierOf(o) || {}, o.region === 'US' ? 'US' : 'UK');
+                await supabase.from('inv_orders').update({ sent_at: new Date().toISOString(), sent_to: 'website', sent_by: profile.display_name || profile.email, on_account: sup.onAccount }).eq('id', o.id);
+                load();
+              }} />
+          ))}
+          {tab === 'to_order' && toOrder.length === 0 && <Empty>Nothing to order. Orders from a quote that cannot be emailed land here.</Empty>}
+
           {tab === 'transit' && transit.map(s => <ShipmentCard key={s.id} s={s} ccy={shipmentCurrency(s, orders, suppliers)} canWrite={canWrite} onReceive={() => setReceiving(s)} />)}
           {tab === 'transit' && transit.length === 0 && <Empty>Nothing in transit.</Empty>}
 
@@ -159,7 +176,7 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
       {creatingPO && <POModal orders={orders} regions={regions} products={products} suppliers={suppliers} profile={profile} onClose={() => setCreatingPO(false)} onSaved={() => { setCreatingPO(false); load(); }} />}
       {arranging && <ShipmentModal order={arranging.id ? arranging : null} suppliers={suppliers} products={products} warehouses={warehouses} allShipments={shipments} onClose={() => setArranging(null)} onSaved={() => { setArranging(null); load(); }} />}
       {receiving && <ReceiveModal shipment={receiving} warehouses={warehouses} profile={profile} onClose={() => setReceiving(null)} onSaved={() => { setReceiving(null); load(); }} />}
-      {editSupplier && <SupplierModal supplier={editSupplier} onClose={() => setEditSupplier(null)} onSaved={() => { setEditSupplier(null); load(); }} />}
+      {editSupplier && <SupplierModal supplier={editSupplier} isOwner={profile.role === 'owner'} logins={logins.filter(l => l.supplier_id === editSupplier.id)} onClose={() => setEditSupplier(null)} onSaved={() => { setEditSupplier(null); load(); }} />}
     </div>
   );
 }
@@ -450,7 +467,7 @@ function ReceiveModal({ shipment, warehouses, profile, onClose, onSaved }) {
   );
 }
 
-function SupplierModal({ supplier, onClose, onSaved }) {
+function SupplierModal({ supplier, isOwner, logins = [], onClose, onSaved }) {
   // default_currency is the ONLY stored currency for a UK PO from this supplier
   // (a US PO is always USD), and this form is the only place it is set.
   const [f, setF] = useState({
@@ -462,11 +479,31 @@ function SupplierModal({ supplier, onClose, onSaved }) {
     terms_days_uk: supplier.terms_days_uk ?? '', terms_days_us: supplier.terms_days_us ?? '',
   });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  // Website logins per country: owners only (separate table, owner-only RLS).
+  const loginOf = (code) => logins.find(l => l.region === code) || {};
+  const [lg, setLg] = useState({
+    UK: { username: loginOf('UK').username || '', password: loginOf('UK').password || '' },
+    US: { username: loginOf('US').username || '', password: loginOf('US').password || '' },
+  });
+  const setLogin = (code, k, v) => setLg(p => ({ ...p, [code]: { ...p[code], [k]: v } }));
   const save = async () => {
     if (!f.name.trim()) { alert('Name required'); return; }
     const row = { ...f, terms_days_uk: f.terms_days_uk === '' ? null : Number(f.terms_days_uk), terms_days_us: f.terms_days_us === '' ? null : Number(f.terms_days_us) };
-    const { error } = supplier.id ? await supabase.from('inv_suppliers').update(row).eq('id', supplier.id) : await supabase.from('inv_suppliers').insert(row);
+    const { data: savedRow, error } = supplier.id
+      ? await supabase.from('inv_suppliers').update(row).eq('id', supplier.id).select().single()
+      : await supabase.from('inv_suppliers').insert(row).select().single();
     if (error) { alert(error.message.includes('column') ? 'Run SQL 148 first, then save again.' : error.message); return; }
+    if (isOwner && savedRow?.id) {
+      for (const code of ['UK', 'US']) {
+        const { username, password } = lg[code];
+        const had = loginOf(code).id;
+        if (!had && !username.trim() && !password) continue;
+        const { error: le } = await supabase.from('inv_supplier_logins').upsert(
+          { supplier_id: savedRow.id, region: code, username: username.trim() || null, password: password || null, updated_at: new Date().toISOString() },
+          { onConflict: 'supplier_id,region' });
+        if (le) { alert(le.message.includes('inv_supplier_logins') ? 'Supplier saved. Run SQL 149 to save logins.' : le.message); return; }
+      }
+    }
     onSaved();
   };
   const Company = ({ code }) => {
@@ -492,6 +529,12 @@ function SupplierModal({ supplier, onClose, onSaved }) {
             <div><label className={label}>Terms (days)</label><input type="number" min="0" className={input} value={f[k('terms_days_uk', 'terms_days_us')]} onChange={e => set(k('terms_days_uk', 'terms_days_us'), e.target.value)} placeholder="30" /></div>
           </div>
         ) : <div className="text-[11px] text-dim">The order asks them for a pro forma invoice, paid before dispatch.</div>}
+        {isOwner && (
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className={label}>Website login</label><input className={input} autoComplete="off" value={lg[code].username} onChange={e => setLogin(code, 'username', e.target.value)} placeholder="Username or email" /></div>
+            <div><label className={label}>Password</label><input type="password" autoComplete="new-password" className={input} value={lg[code].password} onChange={e => setLogin(code, 'password', e.target.value)} /></div>
+          </div>
+        )}
       </div>
     );
   };
@@ -521,6 +564,66 @@ function SupplierModal({ supplier, onClose, onSaved }) {
           <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button></div>
       </div>
     </Modal>
+  );
+}
+
+// A PO still to be placed: where to order, the login for that country, the
+// codes and quantities, then Mark ordered (or Send by email when they take email).
+function ToOrderCard({ o, supplier, products, login, isOwner, canWrite, ccy, onSend, onOrdered }) {
+  const region = o.region === 'US' ? 'US' : 'UK';
+  const sup = supplierFor(supplier || {}, region);
+  const [show, setShow] = useState(false);
+  const copy = (t) => navigator.clipboard?.writeText(t || '');
+  return (
+    <div className="glass-card rounded-2xl p-5">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="font-semibold text-paper">{o.supplier_name}</span>
+        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-card border border-bdr text-muted">{region}</span>
+        <span className="font-mono text-xs text-dim">{o.po_number}</span>
+        {o.notes && <span className="text-xs text-dim">· {o.notes}</span>}
+        <span className="ml-auto text-sm font-semibold text-paper tabular-nums">{fmtCost(o.total_with_tax, ccy)}</span>
+      </div>
+      <div className="mt-2 flex items-center gap-2 flex-wrap text-xs">
+        {sup.url && <a href={sup.url} target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-xl border border-bdr hover:bg-card font-semibold flex items-center gap-1"><ExternalLink size={12} /> Open {o.supplier_name} {region}</a>}
+        {isOwner && login && (login.username || login.password) && (
+          <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-bdr">
+            <KeyRound size={12} className="text-ember" />
+            <span className="text-paper">{login.username}</span>
+            {login.username && <button onClick={() => copy(login.username)} title="Copy username" className="text-dim hover:text-paper"><Copy size={11} /></button>}
+            {login.password && <>
+              <span className="font-mono text-paper">{show ? login.password : '••••••••'}</span>
+              <button onClick={() => setShow(v => !v)} title={show ? 'Hide' : 'Show'} className="text-dim hover:text-paper">{show ? <EyeOff size={11} /> : <Eye size={11} />}</button>
+              <button onClick={() => copy(login.password)} title="Copy password" className="text-dim hover:text-paper"><Copy size={11} /></button>
+            </>}
+          </span>
+        )}
+        {isOwner && !login && <span className="text-dim">No {region} login saved on this supplier</span>}
+        {!sup.onAccount && <span className="text-amber-700">Pay up front</span>}
+        {sup.onAccount && sup.accountNo && <span className="text-dim">Account {sup.accountNo}</span>}
+      </div>
+      <div className="mt-2 text-xs space-y-1">
+        {(o.lines || []).map(l => {
+          const p = products.find(x => x.id === l.product_id);
+          const { code, link } = codeFor(p, region);
+          return (
+            <div key={l.id} className="flex items-center gap-2">
+              <span className="text-paper font-semibold">{l.qty} ×</span>
+              <span className="text-paper">{l.product_name}</span>
+              {code && <><span className="font-mono text-dim">{code}</span><button onClick={() => copy(code)} title="Copy code" className="text-dim hover:text-paper"><Copy size={11} /></button></>}
+              {link && <a href={link} target="_blank" rel="noreferrer" className="text-ember hover:text-ember-deep flex items-center gap-0.5">product page <ExternalLink size={10} /></a>}
+              {!code && !link && <span className="text-dim">no {region} code</span>}
+            </div>
+          );
+        })}
+      </div>
+      {o.deliver_to && <div className="mt-2 text-xs text-muted whitespace-pre-line"><b className="text-paper">Deliver to:</b> {o.deliver_to}</div>}
+      {canWrite && (
+        <div className="flex gap-2 mt-3">
+          {sup.email && <button onClick={onSend} className="px-3 py-1.5 rounded-xl bg-ember text-white text-xs font-semibold flex items-center gap-1"><Send size={12} /> Send by email</button>}
+          <button onClick={onOrdered} className="px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-500/25">Mark ordered</button>
+        </div>
+      )}
+    </div>
   );
 }
 

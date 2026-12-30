@@ -11,6 +11,7 @@ import { paymentsArrFromRates } from '../../lib/paymentsArr';
 import { sortQuoteLines, saasStartText, customerRecurring } from '../../lib/quoteLines';
 import { deleteQuote, QUOTE_DELETABLE, QUOTE_ACCEPTED_MSG, NOT_ON_DEAL_MSG } from './QuotesPanel.jsx';
 import { Card, Mono, MobileSheet, SheetRow, EditSheet, PrimaryBtn, GhostBtn } from './ui.jsx';
+import OrderHardwareModal from '../inventory/OrderHardwareModal.jsx';
 
 // Build the customer-safe card-processing breakdown frozen onto the quote.
 // Excludes buy rate & margin — customer only sees current vs our effective rate + saving.
@@ -69,6 +70,7 @@ const DUP_BLOCKED = ['sent', 'viewed', 'signed', 'paid', 'won'];
 
 export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) {
   const [quote, setQuote] = useState(null);
+  const [ordering, setOrdering] = useState(false);   // Order hardware window
   const [items, setItems] = useState([]);
   const [products, setProducts] = useState([]);
   const [bundleRows, setBundleRows] = useState([]);
@@ -593,6 +595,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
         )}
       </div>
 
+      {ordering && <OrderHardwareModal quote={quote} profile={profile} onClose={() => setOrdering(false)} onDone={(to) => { setOrdering(false); if (to) onNavigate?.('inv_to_order'); }} />}
       {/* Header */}
       <div className="hidden lg:flex px-6 py-4 border-b border-bdr items-center gap-3 flex-wrap">
         <button onClick={onClose} className="text-muted hover:text-paper text-lg">&larr;</button>
@@ -609,6 +612,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
           <div className="flex items-center gap-2">
             {saved && <span className="text-sm text-emerald-600 font-medium">✓ Saved</span>}
             <button onClick={save} disabled={saving} className="btn-glass px-5 py-2 rounded-xl text-sm font-semibold disabled:opacity-50">{saving ? 'Saving…' : 'Save'}</button>
+            <button onClick={() => setOrdering(true)} disabled={saving} title="Orders the hardware on the saved quote" className="px-4 py-2 text-sm font-semibold rounded-xl border border-bdr hover:bg-card disabled:opacity-50">Order hardware</button>
             {quote.status !== 'won' && <button onClick={markWon} disabled={saving} className="px-4 py-2 text-sm font-semibold rounded-xl bg-emerald-100 text-emerald-700 border border-emerald-200 hover:bg-emerald-200 disabled:opacity-50">Mark Won</button>}
             {canDelete
               ? <button onClick={removeQuote} disabled={deleting || saving} className="px-3 py-2 text-xs text-red-600 border border-red-200 rounded-xl hover:bg-red-50 transition disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
