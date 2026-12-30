@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { costFor } from '../../lib/catalogue';
-import { ShoppingCart, Plus, X, Truck, Trash2 } from 'lucide-react';
+import { ShoppingCart, Plus, X, Truck, Trash2, Send, ExternalLink } from 'lucide-react';
+import { loadRegions } from '../../lib/region';
+import { supplierFor, paymentLine, greeting, payState } from '../../../supabase/functions/_shared/poText.ts';
 import { parseSerials, receiveShipment, fmtCost, supplierCurrency, shipmentCurrency, shippedByProduct } from '../../lib/inventoryOps';
 import { CURRENCIES, currencySymbol, taxLabelFor, defaultTaxRateFor } from '../../lib/money';
 import { fmtDay } from '../../lib/day';
@@ -25,9 +27,11 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
   const [arranging, setArranging] = useState(null);   // order (or null) -> shipment modal
   const [receiving, setReceiving] = useState(null);   // shipment -> receive modal
   const [editSupplier, setEditSupplier] = useState(null);
+  const [sending, setSending] = useState(null);       // order -> send to supplier modal
+  const [regions, setRegions] = useState([]);
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); loadRegions().then(setRegions); }, []);
   const load = async () => {
     const [o, sh, su, p, w] = await Promise.all([
       supabase.from('inv_orders').select('*, lines:inv_order_lines(*)').order('created_at', { ascending: false }),
@@ -84,12 +88,23 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
                   <span className="font-mono font-bold text-paper">{o.po_number}</span>
                   <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${displayStatus === 'in transit' ? 'bg-blue-100 text-blue-700' : PO_BADGE[o.status]}`}>{displayStatus}</span>
                   <span className="text-sm text-muted">{o.supplier_name}</span>
+                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-card border border-bdr text-muted">{o.region === 'US' ? 'US' : 'UK'}</span>
                   {o.expected_by && <span className="text-xs text-dim">· expected {fmtDay(o.expected_by, { day: 'numeric', month: 'short' })}</span>}
                   <span className="text-xs text-dim">· {shipped}/{total} shipped · {received}/{total} received</span>
                   <span className="ml-auto text-sm font-semibold text-paper tabular-nums">{fmtCost(o.total_with_tax, ccy)}</span>
                 </div>
+                <SentLine o={o} ccy={ccy} />
                 {canWrite && o.status !== 'received' && o.status !== 'cancelled' && (
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    {!o.sent_at && (
+                      <button onClick={() => setSending(o)} className="px-3 py-1.5 rounded-xl bg-ember text-white text-xs font-semibold hover:opacity-90 flex items-center gap-1">
+                        <Send size={12} /> Send to supplier</button>
+                    )}
+                    {o.sent_at && !o.on_account && !o.paid_at && (
+                      <button onClick={async () => { await supabase.from('inv_orders').update({ paid_at: new Date().toISOString() }).eq('id', o.id); load(); }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 text-xs font-semibold hover:bg-emerald-500/25">Mark pro forma paid</button>
+                    )}
+                    {o.sent_at && <button onClick={() => setSending(o)} className="px-3 py-1.5 rounded-xl btn-ghost text-xs">Send again</button>}
                     {remaining > 0 && (
                       <button onClick={() => setArranging(o)} className="px-3 py-1.5 rounded-xl bg-ember/15 text-ember-deep border border-ember/25 text-xs font-semibold hover:bg-ember/25 flex items-center gap-1">
                         <Truck size={12} /> {shipped > 0 ? 'Arrange remaining' : 'Arrange / split shipment'}</button>
@@ -131,6 +146,7 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
               <div className="flex-1 min-w-0">
                 <div className="text-sm font-semibold text-paper">{su.name}</div>
                 <div className="text-xs text-muted">{[su.contact_name, su.email, su.phone].filter(Boolean).join(' · ') || 'No contact details'}</div>
+                <div className="text-[11px] text-dim mt-0.5">{su.order_method === 'online' ? 'Order on their website' : 'Order by email'} · UK: {su.credit_uk ? 'credit account' : 'pay up front'} · US: {su.email_us || su.order_url_us ? (su.credit_us ? 'credit account' : 'pay up front') : 'not set up'}</div>
               </div>
               {canWrite && <button onClick={() => setEditSupplier(su)} className="btn-ghost px-3 py-1.5 rounded-xl text-xs">Edit</button>}
             </div>
@@ -139,7 +155,8 @@ export default function PurchasingView({ profile, initialTab = 'orders' }) {
         </div>
       </div>
 
-      {creatingPO && <POModal products={products} suppliers={suppliers} profile={profile} onClose={() => setCreatingPO(false)} onSaved={() => { setCreatingPO(false); load(); }} />}
+      {sending && <SendModal order={sending} supplier={suppliers.find(s => s.id === sending.supplier_id) || suppliers.find(s => String(s.name || '').trim().toLowerCase() === String(sending.supplier_name || '').trim().toLowerCase())} regions={regions} profile={profile} onClose={() => setSending(null)} onSaved={() => { setSending(null); load(); }} />}
+      {creatingPO && <POModal orders={orders} regions={regions} products={products} suppliers={suppliers} profile={profile} onClose={() => setCreatingPO(false)} onSaved={() => { setCreatingPO(false); load(); }} />}
       {arranging && <ShipmentModal order={arranging.id ? arranging : null} suppliers={suppliers} products={products} warehouses={warehouses} allShipments={shipments} onClose={() => setArranging(null)} onSaved={() => { setArranging(null); load(); }} />}
       {receiving && <ReceiveModal shipment={receiving} warehouses={warehouses} profile={profile} onClose={() => setReceiving(null)} onSaved={() => { setReceiving(null); load(); }} />}
       {editSupplier && <SupplierModal supplier={editSupplier} onClose={() => setEditSupplier(null)} onSaved={() => { setEditSupplier(null); load(); }} />}
@@ -171,8 +188,16 @@ function ShipmentCard({ s, ccy = 'GBP', canWrite, onReceive }) {
 }
 
 // ── New PO (ports the tax-split landed cost calc) ────────────────────────────
-function POModal({ products, suppliers, profile, onClose, onSaved }) {
+function POModal({ orders, regions, products, suppliers, profile, onClose, onSaved }) {
   const [supplierName, setSupplierName] = useState('');
+  // Which of our companies is buying. A US order is struck in USD; a UK order
+  // in the supplier's currency (some UK suppliers bill in USD).
+  const [region, setRegion] = useState('UK');
+  // Delivery address: the last one this company used, else its own address.
+  const lastDeliverTo = (code) => (orders || []).find(o => o.region === code && o.deliver_to)?.deliver_to
+    || (regions || []).find(r => r.code === code)?.business_address || '';
+  const [deliverTo, setDeliverTo] = useState(() => lastDeliverTo('UK'));
+  const pickRegion = (code) => { setRegion(code); setDeliverTo(lastDeliverTo(code)); };
   const [expectedBy, setExpectedBy] = useState('');
   const [taxAmount, setTaxAmount] = useState('');
   const [taxRef, setTaxRef] = useState('');
@@ -180,7 +205,7 @@ function POModal({ products, suppliers, profile, onClose, onSaved }) {
   const [saving, setSaving] = useState(false);
   // Currency is decided up front from the supplier (the PO row stores none) and
   // threads into every label, placeholder and total below.
-  const ccy = supplierCurrency(suppliers, supplierName);
+  const ccy = region === 'US' ? 'USD' : supplierCurrency(suppliers, supplierName);
   const sym = currencySymbol(ccy);
   const taxLabel = taxLabelFor(ccy);
   const set = (i, k, v) => setRows(p => p.map((r, x) => x === i ? { ...r, [k]: v } : r));
@@ -232,6 +257,7 @@ function POModal({ products, suppliers, profile, onClose, onSaved }) {
       const blendedRate = subtotal > 0 ? +((resolvedTax / subtotal) * 100).toFixed(2) : null;
       const { data: order, error } = await supabase.from('inv_orders').insert({
         po_number: poNumber, supplier_name: supplierName.trim(),
+        region, currency: ccy, deliver_to: deliverTo.trim() || null,
         supplier_id: suppliers.find(s => s.name === supplierName.trim())?.id || null,
         expected_by: expectedBy || null, status: 'pending',
         subtotal: +subtotal.toFixed(2), tax_rate: blendedRate,
@@ -253,6 +279,14 @@ function POModal({ products, suppliers, profile, onClose, onSaved }) {
   return (
     <Modal title="New purchase order" onClose={onClose} wide>
       <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-3">
+          <div><label className={label}>Buying company</label>
+            <select className={input} value={region} onChange={e => pickRegion(e.target.value)}>
+              {['UK', 'US'].map(c => <option key={c} value={c}>{c} · {(regions || []).find(r => r.code === c)?.business_name || (c === 'US' ? 'ServOS App Inc' : 'ServOS UK')}</option>)}
+            </select></div>
+          <div className="col-span-2"><label className={label}>Deliver to</label>
+            <textarea className={input + ' resize-none'} rows={2} value={deliverTo} onChange={e => setDeliverTo(e.target.value)} placeholder="Delivery address the supplier ships to" /></div>
+        </div>
         <div className="grid grid-cols-3 gap-3">
           <div><label className={label}>Supplier</label>
             <input className={input} list="po-suppliers" value={supplierName} onChange={e => setSupplierName(e.target.value)} />
@@ -417,32 +451,158 @@ function ReceiveModal({ shipment, warehouses, profile, onClose, onSaved }) {
 }
 
 function SupplierModal({ supplier, onClose, onSaved }) {
-  // default_currency is the ONLY stored currency for this supplier's POs,
-  // shipments and landed costs, and this form is the only place it is set.
-  const [f, setF] = useState({ name: supplier.name || '', contact_name: supplier.contact_name || '', email: supplier.email || '', phone: supplier.phone || '', notes: supplier.notes || '', default_currency: supplier.default_currency || 'GBP' });
+  // default_currency is the ONLY stored currency for a UK PO from this supplier
+  // (a US PO is always USD), and this form is the only place it is set.
+  const [f, setF] = useState({
+    name: supplier.name || '', contact_name: supplier.contact_name || '', email: supplier.email || '', phone: supplier.phone || '', notes: supplier.notes || '', default_currency: supplier.default_currency || 'GBP',
+    order_method: supplier.order_method || 'email', order_url: supplier.order_url || '', order_url_us: supplier.order_url_us || '',
+    email_us: supplier.email_us || '', contact_name_us: supplier.contact_name_us || '',
+    credit_uk: !!supplier.credit_uk, credit_us: !!supplier.credit_us,
+    account_no_uk: supplier.account_no_uk || '', account_no_us: supplier.account_no_us || '',
+    terms_days_uk: supplier.terms_days_uk ?? '', terms_days_us: supplier.terms_days_us ?? '',
+  });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
   const save = async () => {
     if (!f.name.trim()) { alert('Name required'); return; }
-    if (supplier.id) await supabase.from('inv_suppliers').update(f).eq('id', supplier.id);
-    else await supabase.from('inv_suppliers').insert(f);
+    const row = { ...f, terms_days_uk: f.terms_days_uk === '' ? null : Number(f.terms_days_uk), terms_days_us: f.terms_days_us === '' ? null : Number(f.terms_days_us) };
+    const { error } = supplier.id ? await supabase.from('inv_suppliers').update(row).eq('id', supplier.id) : await supabase.from('inv_suppliers').insert(row);
+    if (error) { alert(error.message.includes('column') ? 'Run SQL 148 first, then save again.' : error.message); return; }
     onSaved();
   };
+  const Company = ({ code }) => {
+    const us = code === 'US';
+    const k = (uk, usKey) => (us ? usKey : uk);
+    const credit = f[k('credit_uk', 'credit_us')];
+    return (
+      <div className="rounded-xl border border-bdr p-3 space-y-2">
+        <div className="text-xs font-bold text-paper">{us ? 'US company orders' : 'UK company orders'}</div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><label className={label}>Contact</label><input className={input} value={f[k('contact_name', 'contact_name_us')]} onChange={e => set(k('contact_name', 'contact_name_us'), e.target.value)} placeholder="Ruby" /></div>
+          <div><label className={label}>Order email</label><input className={input} value={f[k('email', 'email_us')]} onChange={e => set(k('email', 'email_us'), e.target.value)} placeholder="orders@supplier.com" /></div>
+        </div>
+        {f.order_method === 'online' && <div><label className={label}>Order website</label><input className={input} value={f[k('order_url', 'order_url_us')]} onChange={e => set(k('order_url', 'order_url_us'), e.target.value)} placeholder="https://" /></div>}
+        <div className="flex gap-1 bg-card rounded-xl p-0.5 w-fit">
+          {[[true, 'Credit account'], [false, 'Pay up front']].map(([v, l]) => (
+            <button key={l} type="button" onClick={() => set(k('credit_uk', 'credit_us'), v)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${credit === v ? 'bg-ember text-white' : 'text-muted'}`}>{l}</button>
+          ))}
+        </div>
+        {credit ? (
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className={label}>Our account number</label><input className={input} value={f[k('account_no_uk', 'account_no_us')]} onChange={e => set(k('account_no_uk', 'account_no_us'), e.target.value)} /></div>
+            <div><label className={label}>Terms (days)</label><input type="number" min="0" className={input} value={f[k('terms_days_uk', 'terms_days_us')]} onChange={e => set(k('terms_days_uk', 'terms_days_us'), e.target.value)} placeholder="30" /></div>
+          </div>
+        ) : <div className="text-[11px] text-dim">The order asks them for a pro forma invoice, paid before dispatch.</div>}
+      </div>
+    );
+  };
   return (
-    <Modal title={supplier.id ? 'Edit supplier' : 'Add supplier'} onClose={onClose}>
+    <Modal title={supplier.id ? 'Edit supplier' : 'Add supplier'} onClose={onClose} wide>
       <div className="space-y-3">
-        <div><label className={label}>Name</label><input className={input} value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></div>
-        <div><label className={label}>Contact</label><input className={input} value={f.contact_name} onChange={e => set('contact_name', e.target.value)} /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Email</label><input className={input} value={f.email} onChange={e => set('email', e.target.value)} /></div>
+          <div><label className={label}>Name</label><input className={input} value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></div>
           <div><label className={label}>Phone</label><input className={input} value={f.phone} onChange={e => set('phone', e.target.value)} /></div>
         </div>
-        <div><label className={label}>Buys in</label>
-          <select className={input} value={f.default_currency} onChange={e => set('default_currency', e.target.value)}>
-            {CURRENCIES.map(c => <option key={c} value={c}>{c} ({currencySymbol(c)})</option>)}
-          </select>
-          <div className="text-[11px] text-dim mt-1">Sets the currency shown on this supplier's purchase orders, shipments and landed costs.</div></div>
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className={label}>How we order</label>
+            <select className={input} value={f.order_method} onChange={e => set('order_method', e.target.value)}>
+              <option value="email">Email the order to them</option>
+              <option value="online">On their website</option>
+            </select></div>
+          <div><label className={label}>UK orders buy in</label>
+            <select className={input} value={f.default_currency} onChange={e => set('default_currency', e.target.value)}>
+              {CURRENCIES.map(c => <option key={c} value={c}>{c} ({currencySymbol(c)})</option>)}
+            </select></div>
+        </div>
+        {Company({ code: 'UK' })}
+        {Company({ code: 'US' })}
+        <div className="text-[11px] text-dim">US orders are always in USD.</div>
         <div><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={2} value={f.notes} onChange={e => set('notes', e.target.value)} /></div>
         <div className="flex gap-2"><button onClick={save} className="btn-glass px-5 py-2 rounded-xl text-sm font-semibold">Save</button>
+          <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button></div>
+      </div>
+    </Modal>
+  );
+}
+
+// What happened when the PO went to the supplier, and where the money stands.
+function SentLine({ o, ccy }) {
+  if (!o.sent_at) return null;
+  const st = payState(o);
+  const when = new Date(o.sent_at).toLocaleString(ccy === 'USD' ? 'en-US' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const badge = { on_account: ['On account', 'bg-slate-100 text-slate-600'], awaiting_pro_forma: ['Awaiting pro forma', 'bg-amber-100 text-amber-700'], paid: ['Paid up front', 'bg-emerald-100 text-emerald-700'] }[st];
+  return (
+    <div className="mt-1.5 text-xs text-muted flex items-center gap-2 flex-wrap">
+      <Send size={11} className="text-emerald-600" />
+      <span>{o.sent_to === 'website' ? 'Ordered on their website' : `Sent to ${o.sent_to}`} · {when}{o.sent_by ? ` by ${o.sent_by}` : ''}</span>
+      {badge && <span className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${badge[1]}`}>{badge[0]}</span>}
+    </div>
+  );
+}
+
+// Send the PO to the supplier: email (with the PO as a PDF) or their website.
+function SendModal({ order, supplier, regions, profile, onClose, onSaved }) {
+  const region = order.region === 'US' ? 'US' : 'UK';
+  const sup = supplierFor(supplier || {}, region);
+  const buyer = (regions || []).find(r => r.code === region);
+  const [to, setTo] = useState(sup.email);
+  const [cc, setCc] = useState(profile.email || '');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ccy = supplierCurrency(supplier ? [supplier] : [], order);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('po-send', { body: { order_id: order.id, to, cc, note } });
+      if (error || data?.error) {
+        let msg = data?.error;
+        try { msg = msg || (await error.context.json()).error; } catch { /* keep */ }
+        throw new Error(msg || error?.message || 'Send failed');
+      }
+      onSaved();
+    } catch (e) { alert(e.message); }
+    setBusy(false);
+  };
+  const markOrdered = async () => {
+    setBusy(true);
+    await supabase.from('inv_orders').update({ sent_at: new Date().toISOString(), sent_to: 'website', sent_by: profile.display_name || profile.email, on_account: sup.onAccount }).eq('id', order.id);
+    setBusy(false); onSaved();
+  };
+  if (!supplier) return (
+    <Modal title={`Send ${order.po_number}`} onClose={onClose}>
+      <div className="text-sm text-muted">{order.supplier_name} is not in your supplier list. Add it on the Suppliers tab with its order email, then send.</div>
+    </Modal>
+  );
+  if (sup.method === 'online') return (
+    <Modal title={`Order ${order.po_number} on ${supplier.name}'s website`} onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <div className="text-muted">{supplier.name} takes orders on their website. Place it there, then mark it ordered here.</div>
+        {sup.url ? <a href={sup.url} target="_blank" rel="noreferrer" className="btn-glass px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center gap-1.5"><ExternalLink size={14} /> Open {supplier.name}</a>
+          : <div className="text-dim text-xs">No website saved for the {region} company. Add it on the supplier.</div>}
+        <div className="flex gap-2"><button onClick={markOrdered} disabled={busy} className="btn-glass px-5 py-2 rounded-xl text-sm font-semibold disabled:opacity-50">Mark as ordered</button>
+          <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button></div>
+      </div>
+    </Modal>
+  );
+  return (
+    <Modal title={`Send ${order.po_number} to ${supplier.name}`} onClose={onClose} wide>
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className={label}>To</label><input className={input} value={to} onChange={e => setTo(e.target.value)} placeholder="Order email" /></div>
+          <div><label className={label}>Cc</label><input className={input} value={cc} onChange={e => setCc(e.target.value)} /></div>
+        </div>
+        <div><label className={label}>Note (optional)</label><textarea className={input + ' resize-none'} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="Anything extra for this order" /></div>
+        <div className="rounded-xl border border-bdr p-3 text-xs text-muted space-y-1.5 bg-card">
+          <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim">What they get, with the PO as a PDF</div>
+          <div>{greeting(sup, supplier.name)}</div>
+          <div>Please find our purchase order <b>{order.po_number}</b> below and attached.</div>
+          {note && <div className="whitespace-pre-wrap">{note}</div>}
+          {(order.lines || []).map(l => <div key={l.id} className="pl-2">{l.product_name} × {l.qty}{l.unit_cost != null ? ` @ ${fmtCost(l.unit_cost, ccy)}` : ''}</div>)}
+          <div>Total: <b>{fmtCost(order.total_with_tax, ccy)}</b></div>
+          <div><b>Deliver to:</b> {order.deliver_to || buyer?.business_address || <span className="text-red-600">no delivery address on this order</span>}</div>
+          <div className={sup.onAccount ? '' : 'text-amber-700'}>{paymentLine(sup, buyer?.business_email || 'support@serv-os.app')}</div>
+          <div>From {buyer?.business_name || (region === 'US' ? 'ServOS App Inc' : 'ServOS UK')}, sent from support@serv-os.app. Replies land in Support.</div>
+        </div>
+        <div className="flex gap-2"><button onClick={send} disabled={busy || !to.trim()} className="btn-glass px-5 py-2 rounded-xl text-sm font-semibold disabled:opacity-50 flex items-center gap-1.5"><Send size={14} /> {busy ? 'Sending…' : 'Send order'}</button>
           <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button></div>
       </div>
     </Modal>

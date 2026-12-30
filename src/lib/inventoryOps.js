@@ -431,6 +431,8 @@ export const fmtCost = (n, ccy = 'GBP') => n == null ? '—' : fmtMoney(n, ccy);
 // `ref` is a row with supplier_id / supplier_name, or a plain supplier name.
 // Matched by id first, then by name (datalists store free text), else GBP.
 export function supplierCurrency(suppliers, ref) {
+  // A PO saved from 0.81.0 on stores its own currency (a US order is USD).
+  if (ref && typeof ref === 'object' && (ref.currency === 'USD' || ref.currency === 'GBP')) return ref.currency;
   const id = typeof ref === 'object' && ref ? ref.supplier_id : null;
   const name = String((typeof ref === 'string' ? ref : ref?.supplier_name) || '').trim().toLowerCase();
   const s = (suppliers || []).find(x => id && x.id === id)
