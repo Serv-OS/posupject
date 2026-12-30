@@ -226,6 +226,7 @@ export default function Shell({ session }) {
     else if (type === 'lead') { if (id) { setView('lead_detail'); setDetailId(id); } else setView('leads'); }
     else if (type === 'quote') { setView('quote_detail'); setDetailId(id); }
     else if (type === 'processing') { setView('processing'); }
+    else if (type === 'inv_to_order') { setView('inv_to_order'); }
     else if (type === 'invoice') { setView('invoice_detail'); setDetailId(id); }
     else if (type === 'bill') { setView('bill_detail'); setDetailId(id); }
     else if (type === 'expense') { setView('expense_detail'); setDetailId(id); }
@@ -375,6 +376,8 @@ export default function Shell({ session }) {
         return <PurchasingView profile={profile} initialTab="orders" />;
       case 'inv_shipments':
         return <PurchasingView profile={profile} initialTab="transit" />;
+      case 'inv_to_order':
+        return <PurchasingView profile={profile} initialTab="to_order" />;
       case 'inv_suppliers':
         return <PurchasingView profile={profile} initialTab="suppliers" />;
       case 'inv_stocktake':

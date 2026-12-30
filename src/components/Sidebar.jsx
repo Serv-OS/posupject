@@ -65,7 +65,7 @@ export const COLLAPSIBLE = [
   { id: 'inventory', label: 'Inventory', items: [
     ['inv_dashboard', 'Dashboard', Warehouse], ['products', 'Products', Box], ['inv_stock', 'Stock', Boxes],
     ['inv_in', 'Stock In', PackagePlus], ['inv_out', 'Stock Out', PackageMinus],
-    ['inv_orders', 'Orders (POs)', ShoppingCart], ['inv_shipments', 'Shipments', Truck],
+    ['inv_to_order', 'To order', ShoppingCart], ['inv_orders', 'Orders (POs)', ShoppingCart], ['inv_shipments', 'Shipments', Truck],
     ['inv_suppliers', 'Suppliers', Factory], ['inv_stocktake', 'Stocktake', ClipboardCheck],
     ['inv_reports', 'Reports', BarChart3],
   ] },
