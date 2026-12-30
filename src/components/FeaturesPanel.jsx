@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../lib/supabase';
+import SearchSelect from './SearchSelect.jsx';
 
 const FEATURE_COLORS = [
   '#E8743C', '#C75A29', '#ef4444', '#3b82f6', '#10b981', '#a855f7', '#ec4899', '#eab308', '#948A7A', '#6B6359',
@@ -127,12 +128,12 @@ export default function FeaturesPanel({ project, profile }) {
               <div className="text-sm font-semibold text-paper mb-3">Project settings</div>
               <div>
                 <label className={label}>Default item type for new items</label>
-                <select value={defaultType} onChange={e => updateDefaultType(e.target.value)} className={input + ' max-w-xs'}>
+                <SearchSelect value={defaultType} onChange={e => updateDefaultType(e.target.value)} className={input + ' max-w-xs'}>
                   <option value="feature">Feature</option>
                   <option value="bug">Bug</option>
                   <option value="task">Task</option>
                   <option value="chore">Chore</option>
-                </select>
+                </SearchSelect>
                 <div className="text-xs text-dim mt-1">New items in this project will default to this type.</div>
               </div>
             </div>

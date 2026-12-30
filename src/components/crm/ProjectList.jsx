@@ -6,6 +6,7 @@ import {
   Avatar, Tag, MetaLabel, Mono, PageTitle, PrimaryBtn, GhostBtn, Segmented, LabelledPill, FilterPill,
   Card, SkeletonList, EmptyState, hair, fmtShort, dueLabel,
 } from './ui.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Screen 14 — projects at real volume.
 //
@@ -211,11 +212,11 @@ export default function ProjectList({ profile, onSelect, onNavigate }) {
         <form onSubmit={create} className="px-6 pt-3 flex flex-col gap-2">
           <div className="flex gap-2 flex-wrap">
             <input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder={tplId ? `Project name (blank = ${templates.find(t => t.id === tplId)?.name || 'template name'})` : 'Project name'} className="flex-1 px-3 py-2 rounded-[10px] text-[14px] text-paper placeholder-dim focus:outline-none border" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }} />
-            <select value={tplId} onChange={e => setTplId(e.target.value)} title="Start from a template"
+            <SearchSelect value={tplId} onChange={e => setTplId(e.target.value)} title="Start from a template"
               className="px-3 py-2 rounded-[10px] text-[13px] text-paper border max-w-[220px]" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
               <option value="">Blank project</option>
               {templates.map(t => <option key={t.id} value={t.id}>Template: {t.name}</option>)}
-            </select>
+            </SearchSelect>
             <label className="flex items-center gap-1.5 text-[12px] text-dim">Go live
               <input type="date" value={goLive} onChange={e => setGoLive(e.target.value)}
                 className="px-2 py-2 rounded-[10px] text-[13px] text-paper border" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }} />
@@ -226,12 +227,12 @@ export default function ProjectList({ profile, onSelect, onNavigate }) {
           <div className="flex items-center gap-2 flex-wrap">
             <Segmented value={subj.type} options={[['internal', 'Internal'], ['company', 'Company'], ['location', 'Site'], ['deal', 'Deal']]} onChange={(t) => setSubj({ type: t, id: '' })} />
             {subj.type !== 'internal' && (
-              <select value={subj.id} onChange={e => setSubj(x => ({ ...x, id: e.target.value }))} className="px-3 py-2 rounded-[10px] text-[13px] text-paper border min-w-[260px]" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
+              <SearchSelect value={subj.id} onChange={e => setSubj(x => ({ ...x, id: e.target.value }))} className="px-3 py-2 rounded-[10px] text-[13px] text-paper border min-w-[260px]" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
                 <option value="">Pick a {subj.type === 'location' ? 'site' : subj.type}…</option>
                 {(subj.type === 'company' ? companies : subj.type === 'location' ? locations : deals).map(r => (
                   <option key={r.id} value={r.id}>{r.name}{subj.type !== 'company' && r.company_id ? ` — ${companies.find(c => c.id === r.company_id)?.name || ''}` : ''}</option>
                 ))}
-              </select>
+              </SearchSelect>
             )}
             <Mono>{subj.type === 'internal' ? 'No customer behind it: ours to run' : 'The project takes its customer from this record'}</Mono>
             {err && <span className="text-[12px]" style={{ color: 'rgb(var(--c-coral-deep))' }}>{err}</span>}

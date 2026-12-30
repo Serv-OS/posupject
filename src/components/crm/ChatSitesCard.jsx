@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Website / POS support-chat settings: the embeds (site keys) and the playbook
 // that decides what the assistant asks, refuses, and escalates.
@@ -210,11 +211,11 @@ export default function ChatSitesCard({ profile }) {
                   <input className={input} value={adding.label} placeholder="e.g. Main website"
                     onChange={e => setAdding({ ...adding, label: e.target.value })} /></div>
                 <div><label className={label}>Venue (optional)</label>
-                  <select className={input} value={adding.location_id}
+                  <SearchSelect className={input} value={adding.location_id}
                     onChange={e => setAdding({ ...adding, location_id: e.target.value })}>
                     <option value="">Ask the customer</option>
                     {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
               </div>
               <div><label className={label}>Allowed domains — one per line (blank = any)</label>
                 <textarea rows={2} className={input + ' resize-none font-mono text-xs'} value={adding.origins}
@@ -246,11 +247,11 @@ export default function ChatSitesCard({ profile }) {
 
                 <div className="grid grid-cols-2 gap-2">
                   <div><label className={label}>Venue</label>
-                    <select className={input + ' !py-1 text-xs'} value={s.location_id || ''} disabled={!canWrite}
+                    <SearchSelect className={input + ' !py-1 text-xs'} value={s.location_id || ''} disabled={!canWrite}
                       onChange={e => saveSite(s.id, { location_id: e.target.value || null })}>
                       <option value="">Ask the customer</option>
                       {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                    </select>
+                    </SearchSelect>
                     <div className="text-[10px] text-dim mt-0.5">Set this for a POS till so it never asks.</div>
                     <button onClick={() => saveSite(s.id, { trust: s.trust === 'internal' ? 'public' : 'internal' })}
                       disabled={!canWrite}
@@ -341,11 +342,11 @@ export default function ChatSitesCard({ profile }) {
               <div className="grid grid-cols-3 gap-2">
                 <input className={input + ' !py-1.5 text-xs col-span-2'} placeholder="https://… supplier help page"
                   value={teach.url} onChange={e => setTeach({ ...teach, url: e.target.value })} />
-                <select className={input + ' !py-1.5 text-xs'} value={teach.module}
+                <SearchSelect className={input + ' !py-1.5 text-xs'} value={teach.module}
                   onChange={e => setTeach({ ...teach, module: e.target.value })}>
                   <option value="">Which product?</option>
                   {modules.map(m => <option key={m} value={m}>{m}</option>)}
-                </select>
+                </SearchSelect>
               </div>
               <textarea rows={3} className={input + ' resize-none text-xs'} placeholder="…or paste the documentation / your own notes here"
                 value={teach.text} onChange={e => setTeach({ ...teach, text: e.target.value })} />

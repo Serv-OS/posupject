@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 const LEAD_DEFAULT_FIELDS = [
   { key: 'company', label: 'Restaurant / Company', type: 'text', required: false, maps_to: 'company_name' },
@@ -93,11 +94,11 @@ export default function FormsList({ profile, onSelect }) {
             </div>
             <div>
               <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Submissions go to</label>
-              <select className="px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember"
+              <SearchSelect className="px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember"
                 value={destination} onChange={e => setDestination(e.target.value)}>
                 <option value="lead">Leads pipeline</option>
                 <option value="support">Support inbox</option>
-              </select>
+              </SearchSelect>
             </div>
             <div>
               <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Source tag</label>

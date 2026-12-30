@@ -11,6 +11,7 @@ import {
 import { weekColumns, rangeLabel, spanPercent, phaseSpans, addDays, startOfWeek } from '../../lib/planning';
 import { useStickyState } from '../../lib/stickyState';
 import { useIsMobile } from '../../lib/useMedia';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Screen 04 — a project reads as a plan, not a pile.
 //
@@ -391,10 +392,10 @@ export default function ProjectDetail({ projectId, profile, onClose, onSelectTas
                 <div><label className={label}>Description</label><textarea className={input + ' resize-none'} style={inputStyle} rows={3} value={draft.description || ''} onChange={e => set('description', e.target.value)} /></div>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className={label}>Status</label>
-                    <select className={input} style={inputStyle} value={draft.status} onChange={e => set('status', e.target.value)}>{PROJECT_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+                    <SearchSelect className={input} style={inputStyle} value={draft.status} onChange={e => set('status', e.target.value)}>{PROJECT_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</SearchSelect></div>
                   <div><label className={label}>Owner</label>
-                    <select className={input} style={inputStyle} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                      <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                    <SearchSelect className={input} style={inputStyle} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                      <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
                   <div><label className={label}>Go live</label><input className={input} style={inputStyle} type="date" value={draft.due_date || ''} onChange={e => set('due_date', e.target.value || null)} /></div>
                 </div>
                 <div className={label + ' mt-3'}>Link a record</div>
@@ -405,10 +406,10 @@ export default function ProjectDetail({ projectId, profile, onClose, onSelectTas
                     ['onboarding', 'Onboarding', onboardings.map(o => ({ id: o.id, name: `${companies.find(c => c.id === o.company_id)?.name || '?'} onboarding` }))],
                   ].map(([type, lbl, rows]) => (
                     <div key={type}><label className={label}>{lbl}</label>
-                      <select className={input} style={inputStyle} value={draft.subject_type === type ? (draft.subject_id || '') : ''}
+                      <SearchSelect className={input} style={inputStyle} value={draft.subject_type === type ? (draft.subject_id || '') : ''}
                         onChange={e => setDraft(d => ({ ...d, subject_type: e.target.value ? type : null, subject_id: e.target.value || null }))}>
                         <option value="">None</option>{rows.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                      </select></div>
+                      </SearchSelect></div>
                   ))}
                 </div>
                 <div className="flex gap-2 pt-1 items-center">
@@ -597,9 +598,9 @@ export default function ProjectDetail({ projectId, profile, onClose, onSelectTas
                       placeholder={`Add a task${targetName ? ` to ${targetName}` : ''} — @person !priority fri`}
                       className="flex-1 min-w-0 bg-transparent text-[14px] text-paper placeholder-dim focus:outline-none" />
                     {phases.length > 0 && (
-                      <select value={target} onChange={e => setAddingTo(e.target.value)} className="text-[12px] bg-transparent text-muted focus:outline-none">
+                      <SearchSelect value={target} onChange={e => setAddingTo(e.target.value)} className="text-[12px] bg-transparent text-muted focus:outline-none">
                         {phases.map(p => <option key={p} value={p}>{p}</option>)}<option value="__none">No phase</option>
-                      </select>
+                      </SearchSelect>
                     )}
                     <button onClick={() => addTask(targetName)} disabled={!addText.trim()} className="text-[13px] font-semibold disabled:opacity-40" style={{ color: 'rgb(var(--c-primary-deep))' }}>Add</button>
                     <button onClick={() => setAddingTo(null)} className="text-[13px] text-dim">Cancel</button>

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Tags, Plus, X, Trash2 } from 'lucide-react';
+import SearchSelect from '../SearchSelect.jsx';
 
 const TREATMENTS = ['standard', 'reduced', 'zero', 'exempt', 'no_vat'];
 const TREAT_LABEL = { standard: 'Standard 20%', reduced: 'Reduced 5%', zero: 'Zero 0%', exempt: 'Exempt', no_vat: 'No VAT' };
@@ -104,8 +105,8 @@ function CategoryModal({ cat, onClose, onSaved }) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><label className={label}>VAT treatment</label>
-              <select className={input} value={f.vat_treatment} onChange={e => set('vat_treatment', e.target.value)}>
-                {TREATMENTS.map(t => <option key={t} value={t}>{TREAT_LABEL[t]}</option>)}</select></div>
+              <SearchSelect className={input} value={f.vat_treatment} onChange={e => set('vat_treatment', e.target.value)}>
+                {TREATMENTS.map(t => <option key={t} value={t}>{TREAT_LABEL[t]}</option>)}</SearchSelect></div>
             <div><label className={label}>Default rate %</label><input type="number" className={input} value={f.default_tax_rate ?? ''} onChange={e => set('default_tax_rate', e.target.value)} /></div>
           </div>
           <div className="flex items-center gap-5">

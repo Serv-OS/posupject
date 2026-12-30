@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { zoneOptions, zoneLabel, DEFAULT_TZ } from '../../lib/staffClock';
 import { Plus, X } from 'lucide-react';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function StaffView({ profile, onOpenUsers }) {
   const [staff, setStaff] = useState([]);
@@ -111,9 +112,9 @@ function StaffEditModal({ staff, departments, areas, onClose, onSaved }) {
         </div>
         <div className="p-5 space-y-4">
           <div><label className={label}>Department</label>
-            <select className={input} value={f.department_id} onChange={e => set('department_id', e.target.value)}>
+            <SearchSelect className={input} value={f.department_id} onChange={e => set('department_id', e.target.value)}>
               <option value="">No department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select></div>
+            </SearchSelect></div>
           <div><label className={label}>Coverable areas</label>
             <div className="flex flex-wrap gap-2">
               {areas.map(a => {
@@ -131,10 +132,10 @@ function StaffEditModal({ staff, departments, areas, onClose, onSaved }) {
           </div>
           <div>
             <label className={label}>Timezone</label>
-            <select className={input} value={f.timezone} onChange={e => set('timezone', e.target.value)}>
+            <SearchSelect className={input} value={f.timezone} onChange={e => set('timezone', e.target.value)}>
               <option value="">Business default</option>
               {zoneOptions(DEFAULT_TZ).map(z => <option key={z} value={z}>{zoneLabel(z)} ({z})</option>)}
-            </select>
+            </SearchSelect>
             <div className="text-[10px] text-dim mt-1">Their clock-in times are read on this clock, so a shift abroad reads right here.</div>
           </div>
           <div><label className={label}>Mobile (for SMS)</label><input className={input} value={f.mobile} onChange={e => set('mobile', e.target.value)} placeholder="+447…" /></div>

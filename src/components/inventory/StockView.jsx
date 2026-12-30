@@ -4,6 +4,7 @@ import { Boxes, Search, X, Undo2, Send, Pencil, Trash2, PoundSterling, ArrowRigh
 import { CONDITIONS, recallToServicing, resolveServicing, dispatchRmaTl, thresholdFor, fmtGBP, csvExport, norm, setProductCost, renameSerial, deleteSerial, companyLabel, siteLabel, whereLabel, MOVABLE, movementWhere, moveTypeLabel, MOVEMENT_SELECT } from '../../lib/inventoryOps';
 import MoveUnitsDialog from './MoveUnitsDialog';
 import { toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 const input = "px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper placeholder-dim focus:outline-none focus:border-ember";
 const STATUS_BADGE = {
@@ -171,10 +172,10 @@ export default function StockView({ profile, onNavigate }) {
           <input className={input + ' pl-8 w-64'} value={search} onChange={e => setSearch(e.target.value)}
             placeholder="Search serial, product, customer…" onKeyDown={e => { if (e.key === 'Enter' && search.trim()) openLookup(search); }} />
         </div>
-        <select className={input} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
+        <SearchSelect className={input} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
           <option value="all">All categories</option>
           {cats.map(c => <option key={c} value={c}>{c}</option>)}
-        </select>
+        </SearchSelect>
         <button onClick={exportCsv} className="btn-ghost px-3 py-2 rounded-xl text-xs">CSV</button>
       </div>
 
@@ -274,10 +275,10 @@ export default function StockView({ profile, onNavigate }) {
             return (
             <div className="glass-card rounded-2xl overflow-hidden">
               <div className="px-5 py-3 border-b border-bdr flex items-center gap-2 flex-wrap">
-                <select className={input} value={histType} onChange={e => setHistType(e.target.value)}>
+                <SearchSelect className={input} value={histType} onChange={e => setHistType(e.target.value)}>
                   <option value="all">All types</option>
                   {MOVE_TYPES.map(t => <option key={t} value={t}>{moveTypeLabel(t)}</option>)}
-                </select>
+                </SearchSelect>
                 <input type="date" className={input} value={histFrom} onChange={e => setHistFrom(e.target.value)} />
                 <span className="text-dim text-xs">to</span>
                 <input type="date" className={input} value={histTo} onChange={e => setHistTo(e.target.value)} />

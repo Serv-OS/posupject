@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STATUSES = ['planned', 'in_dev', 'released'];
 
@@ -90,10 +91,10 @@ export default function ReleaseDetail({ releaseId, profile, onClose }) {
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Version</label><input className={input} value={draft.version || ''} onChange={e => set('version', e.target.value)} /></div>
                 <div><label className={label}>Name</label><input className={input} value={draft.name || ''} onChange={e => set('name', e.target.value)} /></div>
-                <div><label className={label}>Product</label><select className={input} value={draft.product} onChange={e => set('product', e.target.value)}>
-                  <option value="pos">POS</option><option value="crm">CRM</option></select></div>
-                <div><label className={label}>Status</label><select className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
-                  {STATUSES.map(s => <option key={s} value={s}>{s === 'in_dev' ? 'In Dev' : s}</option>)}</select></div>
+                <div><label className={label}>Product</label><SearchSelect className={input} value={draft.product} onChange={e => set('product', e.target.value)}>
+                  <option value="pos">POS</option><option value="crm">CRM</option></SearchSelect></div>
+                <div><label className={label}>Status</label><SearchSelect className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
+                  {STATUSES.map(s => <option key={s} value={s}>{s === 'in_dev' ? 'In Dev' : s}</option>)}</SearchSelect></div>
               </div>
               <div><label className={label}>Changelog</label><textarea className={input + ' resize-none font-mono'} rows={6} value={draft.changelog || ''} onChange={e => set('changelog', e.target.value)} /></div>
               <div className="flex gap-2"><button onClick={save} className="px-4 py-2 bg-ember text-ink text-sm font-semibold rounded">Save</button>

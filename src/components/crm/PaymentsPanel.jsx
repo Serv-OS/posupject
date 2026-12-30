@@ -7,6 +7,7 @@ import { loadTypedCostTemplate, loadRealCosts, mergeRealCosts, costFor, costExpl
 import { STATEMENT_LINES, blankStatement, statementTotals, statementToRates } from '../../lib/statement';
 import { fmtMoney, fmtMoney0, currencySymbol, sumByCurrency, fmtByCurrency } from '../../lib/money';
 import { toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // No bare-£ helpers in here: a card can be American, so every figure goes
 // through moneyFor(ccyOf(card)) and takes the card's own symbol.
@@ -580,24 +581,24 @@ export function AccountModal({ account, copyFrom, companies, locations, onClose,
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div><label className={label}>Customer</label>
-              <select className={input} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); }}>
+              <SearchSelect className={input} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); }}>
                 <option value="">Select…</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select></div>
+              </SearchSelect></div>
             <div><label className={label}>Location (optional)</label>
-              <select className={input} value={f.location_id} onChange={e => set('location_id', e.target.value)}>
+              <SearchSelect className={input} value={f.location_id} onChange={e => set('location_id', e.target.value)}>
                 <option value="">All / not set</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-              </select></div>
+              </SearchSelect></div>
             <div><label className={label}>Label (optional)</label><input className={input} value={f.label} onChange={e => set('label', e.target.value)} placeholder="Merchant name" /></div>
             <div>
               <label className={label}>Costs</label>
-              <select className={input} value={f.region_code || ''} onChange={e => set('region_code', e.target.value)}>
+              <SearchSelect className={input} value={f.region_code || ''} onChange={e => set('region_code', e.target.value)}>
                 <option value="">{suggested === 'US' ? 'United States (from the site)' : 'United Kingdom (from the site)'}</option>
                 <option value="UK">United Kingdom</option>
                 <option value="US">United States</option>
-              </select>
+              </SearchSelect>
             </div>
-            <div><label className={label}>Status</label><select className={input} value={f.status} onChange={e => set('status', e.target.value)}>
-              <option value="prospect">Prospect</option><option value="live">Live</option><option value="churned">Churned</option></select></div>
+            <div><label className={label}>Status</label><SearchSelect className={input} value={f.status} onChange={e => set('status', e.target.value)}>
+              <option value="prospect">Prospect</option><option value="live">Live</option><option value="churned">Churned</option></SearchSelect></div>
           </div>
 
           {/* The three figures that drive everything */}

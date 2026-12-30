@@ -1,5 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STATUS_STYLES = {
   planned: 'bg-blue-100 text-blue-700 border border-blue-200',
@@ -85,9 +86,9 @@ export default function ReleaseList({ profile, onSelect }) {
       {showCreate && (
         <div className="px-6 py-3 border-b border-bdr max-h-[70vh] overflow-y-auto">
           <form onSubmit={create} className="flex gap-2 items-end">
-            <select className="px-2 py-2 bg-card border border-bdr rounded text-sm text-paper" value={product} onChange={e => setProduct(e.target.value)}>
+            <SearchSelect className="px-2 py-2 bg-card border border-bdr rounded text-sm text-paper" value={product} onChange={e => setProduct(e.target.value)}>
               <option value="pos">POS</option><option value="crm">CRM</option>
-            </select>
+            </SearchSelect>
             <input className={input + ' w-32'} value={version} onChange={e => setVersion(e.target.value)} placeholder="e.g. 4.6.70" autoFocus />
             <input className={input + ' flex-1'} value={name} onChange={e => setName(e.target.value)} placeholder="Release name (optional)" />
             <button type="submit" className="px-4 py-2 bg-ember text-ink text-sm font-semibold rounded">Create</button>

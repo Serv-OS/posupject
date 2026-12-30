@@ -4,6 +4,7 @@ import { Landmark, Plus, RefreshCw, X, AlertTriangle, Search, Sparkles, Lock } f
 import { fmtMoney as fmtCcy } from '../../lib/money.js';
 import { suggestMatch, suggestInvoice, suggestPaidInvoice, invoiceBalance, applyRule, normalizePayee } from '../../lib/bankRecon.js';
 import { payoutCandidates, suggestPayout, payoutSplit, paidAmount } from '../../lib/cardPayout.js';
+import SearchSelect from '../SearchSelect.jsx';
 
 // The bank feed (Monzo Business, live). Peter, 25 Nov 2026:
 //  1. only people the owner allows see it (profiles.bank_feed_access)
@@ -582,7 +583,7 @@ function CardPayout({ t, candidates, sug, onClose, onDone }) {
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div><div className="text-[11px] text-dim mb-1">Paid out by</div>
-            <select className={`${input} w-full`} value={provider} onChange={e => setProvider(e.target.value)}><option value="adyen">Adyen</option><option value="stripe">Stripe</option></select></div>
+            <SearchSelect className={`${input} w-full`} value={provider} onChange={e => setProvider(e.target.value)}><option value="adyen">Adyen</option><option value="stripe">Stripe</option></SearchSelect></div>
           <div><div className="text-[11px] text-dim mb-1">Other taken off (refunds, chargebacks)</div>
             <input className={`${input} w-full`} inputMode="decimal" value={other} onChange={e => setOther(e.target.value)} placeholder="0.00" /></div>
         </div>
@@ -613,9 +614,9 @@ function CardSpend({ t, people, categories, ai, onClose, onDone }) {
       <div className="space-y-3 p-1">
         <div className="text-sm text-muted">{t.payee || t.description} on {fmtD(t.booking_date)}. It becomes a company card expense in their name (already paid, nothing to reimburse), and they are asked to attach the receipt and submit it.</div>
         <div><div className="text-[11px] text-dim mb-1">Who spent it</div>
-          <select className={input} value={person} onChange={e => setPerson(e.target.value)}><option value="">Choose…</option>{people.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}</select></div>
+          <SearchSelect className={input} value={person} onChange={e => setPerson(e.target.value)}><option value="">Choose…</option>{people.map(p => <option key={p.id} value={p.id}>{p.display_name}</option>)}</SearchSelect></div>
         <div><div className="text-[11px] text-dim mb-1">Category</div>
-          <select className={input} value={cat} onChange={e => setCat(e.target.value)}><option value="">Choose…</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
+          <SearchSelect className={input} value={cat} onChange={e => setCat(e.target.value)}><option value="">Choose…</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchSelect></div>
         <label className="flex items-center gap-2 text-sm text-paper"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
           Always do this for "{t.payee || 'this payee'}"</label>
         <button disabled={!person || saving} onClick={async () => { setSaving(true); await onDone(person, cat, remember); setSaving(false); }}

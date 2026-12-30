@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { X } from 'lucide-react';
 import { fmtMoney } from '../../lib/money.js';
+import SearchSelect from '../SearchSelect.jsx';
 
 const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 const fm = (n, c) => (Number(n) < 0 ? '-' + fmtMoney(-Number(n), c || 'GBP') : fmtMoney(Number(n) || 0, c || 'GBP'));
@@ -110,9 +111,9 @@ function FeeModal({ inv, payout, canWrite, onClose, onChanged }) {
                 <div><div className="text-[11px] text-dim mb-1">Date it landed</div>
                   <input type="date" className={input} value={date} onChange={e => setDate(e.target.value)} /></div>
                 <div><div className="text-[11px] text-dim mb-1">Taken by</div>
-                  <select className={input} value={provider} onChange={e => setProvider(e.target.value)}>
+                  <SearchSelect className={input} value={provider} onChange={e => setProvider(e.target.value)}>
                     <option value="adyen">Adyen</option><option value="stripe">Stripe</option><option value="paypal">PayPal</option>
-                  </select></div>
+                  </SearchSelect></div>
               </div>
               <label className="flex items-center gap-2 text-paper"><input type="checkbox" checked={toPosup} onChange={e => setToPosup(e.target.checked)} /> It landed in the POSUP bank</label>
               <input className={input} value={note} onChange={e => setNote(e.target.value)} placeholder="Note, e.g. the Adyen sweep reference (optional)" />

@@ -14,6 +14,7 @@ import ActivityTimeline from './ActivityTimeline.jsx';
 import { NOT_ON_DEAL_MSG } from './QuotesPanel.jsx';
 import { fmtDay, toDayISO } from '../../lib/day';
 import { DEAL_STAGE_KEYS, stageLabel } from '../../lib/dealStages';
+import SearchSelect from '../SearchSelect.jsx';
 
 // The pipeline lives in lib/dealStages; old keys in the history still read as words.
 const STAGES = DEAL_STAGE_KEYS;
@@ -298,15 +299,15 @@ export default function DealDetail({ dealId, profile, onClose, onNavigate }) {
             <Card title="Edit Deal">
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Name</label><input className={input} value={draft.name || ''} onChange={e => set('name', e.target.value)} /></div>
-                <div><label className={label}>Company</label><select className={input} value={draft.company_id || ''} onChange={e => set('company_id', e.target.value)}>
-                  {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-                <div><label className={label}>Stage</label><select className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
-                  {STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}</select></div>
+                <div><label className={label}>Company</label><SearchSelect className={input} value={draft.company_id || ''} onChange={e => set('company_id', e.target.value)}>
+                  {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
+                <div><label className={label}>Stage</label><SearchSelect className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
+                  {STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}</SearchSelect></div>
                 <div><label className={label}>Source</label><input className={input} value={draft.source || ''} onChange={e => set('source', e.target.value)} /></div>
                 <div><label className={label}>Demo date</label><input className={input} type="date" value={draft.demo_date || ''} onChange={e => set('demo_date', e.target.value || null)} /></div>
                 <div><label className={label}>Expected close</label><input className={input} type="date" value={draft.expected_close_date || ''} onChange={e => set('expected_close_date', e.target.value || null)} /></div>
-                <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
               </div>
               <div className="mt-3"><label className={label + ' mb-2'}>Revenue Breakdown ({dealCcy})</label>
                 <div className="grid grid-cols-2 gap-3">

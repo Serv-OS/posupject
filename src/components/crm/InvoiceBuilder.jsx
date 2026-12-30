@@ -23,6 +23,7 @@ import {
   cancelCreditEffect, overpaidAdvice, overpaidNotOnCredit, REFUND_METHODS, REASON_MIN, REASON_MAX, CREDITABLE_STATUSES,
   ALLOCATABLE_STATUSES, creditAvailable, creditUse, removeAllocationEffect, refundProblem,
 } from '../../lib/creditNotes';
+import SearchSelect from '../SearchSelect.jsx';
 
 const FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
@@ -776,7 +777,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
           {/* Customer + dates */}
           <div className="glass-card rounded-2xl p-5 grid grid-cols-2 md:grid-cols-3 gap-3">
             <div><label className={label}>Company</label>
-              <select className={input} disabled={linesLocked} value={inv.company_id || ''} onChange={e => {
+              <SearchSelect className={input} disabled={linesLocked} value={inv.company_id || ''} onChange={e => {
                 const id = e.target.value || null;
                 set('company_id', id); set('location_id', null);
                 // A draft follows its customer's country; a sent document never
@@ -786,14 +787,14 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                   if (co) changeCurrency(currencyForCountry(co.country));
                 }
               }}>
-                <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
             <div><label className={label}>Currency</label>
-              <select className={input} disabled={inv.status !== 'draft'} value={cur} onChange={e => changeCurrency(e.target.value)}>
+              <SearchSelect className={input} disabled={inv.status !== 'draft'} value={cur} onChange={e => changeCurrency(e.target.value)}>
                 <option value="GBP">GBP £ (UK — VAT)</option>
                 <option value="USD">USD $ (US — sales tax)</option>
-              </select></div>
+              </SearchSelect></div>
             <div><label className={label}>Location</label>
-              <select className={input} disabled={linesLocked} value={inv.location_id || ''} onChange={e => {
+              <SearchSelect className={input} disabled={linesLocked} value={inv.location_id || ''} onChange={e => {
                 const id = e.target.value || null;
                 set('location_id', id);
                 // Site country first, then company: a draft for the US site of
@@ -804,10 +805,10 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                   changeCurrency(currencyForCountry(loc?.country || co?.country));
                 }
               }}>
-                <option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+                <option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</SearchSelect></div>
             <div><label className={label}>Contact</label>
-              <select className={input} disabled={locked} value={inv.contact_id || ''} onChange={e => set('contact_id', e.target.value || null)}>
-                <option value="">—</option>{contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}</select></div>
+              <SearchSelect className={input} disabled={locked} value={inv.contact_id || ''} onChange={e => set('contact_id', e.target.value || null)}>
+                <option value="">—</option>{contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}</SearchSelect></div>
             <div><label className={label}>Send to (email)</label><input className={input} disabled={locked} value={inv.email_to || ''} onChange={e => set('email_to', e.target.value)} placeholder="defaults to contact" /></div>
             <div><label className={label}>PO number</label><input className={input} disabled={locked} value={inv.po_number || ''} onChange={e => set('po_number', e.target.value)} placeholder="Customer purchase order ref" /></div>
             <div><label className={label}>Issue date</label><input type="date" className={input} disabled={locked} value={inv.issue_date || ''} onChange={e => set('issue_date', e.target.value)} /></div>
@@ -827,7 +828,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
               {!linesLocked && (
                 <div className="ml-auto flex items-center gap-3">
                   {products.length > 0 ? (
-                    <select className={input + ' !w-60 !py-1.5 text-xs'} value=""
+                    <SearchSelect className={input + ' !w-60 !py-1.5 text-xs'} value=""
                       onChange={e => {
                         const p = products.find(x => x.id === e.target.value);
                         if (p) setLines(prev => {
@@ -840,7 +841,7 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
                       {products.filter(isSellable).map(p => <option key={p.id} value={p.id}>
                         {p.name} — {listPrice(p, cur)}{(() => { const n = p.is_bundle ? bundleBuildable(bundleParts(p.id, bundleRows, products, cur), stockCounts) : stockCounts[p.id]; return n != null ? ` (${n} in stock)` : ''; })()}
                       </option>)}
-                    </select>
+                    </SearchSelect>
                   ) : (
                     <span className="text-[11px] text-dim italic">No products in the catalogue yet — add them under Inventory → Products</span>
                   )}
@@ -1215,9 +1216,9 @@ function RefundForm({ note, currency, money: nm, onDone, onCancel }) {
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label className="min-w-0"><span className={lbl}>How</span>
-          <select className={field} value={method} disabled={busy} onChange={e => setMethod(e.target.value)}>
+          <SearchSelect className={field} value={method} disabled={busy} onChange={e => setMethod(e.target.value)}>
             {REFUND_METHODS.map(x => <option key={x} value={x}>{x}</option>)}
-          </select></label>
+          </SearchSelect></label>
         <label className="min-w-0"><span className={lbl}>Refunded on</span>
           <input type="date" className={field} value={on} max={today} disabled={busy} onChange={e => setOn(e.target.value)} /></label>
       </div>

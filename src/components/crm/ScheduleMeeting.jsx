@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Button + modal that schedules a meeting on the user's Google Calendar and
 // emails a Google invite to the attendees. Logs a meeting activity on the record.
@@ -63,9 +64,9 @@ export default function ScheduleMeeting({ subjectType, subjectId, contactId, att
                   <div><label className={label}>Date</label><input type="date" className={input} value={date} onChange={e => setDate(e.target.value)} /></div>
                   <div><label className={label}>Time</label><input type="time" className={input} value={time} onChange={e => setTime(e.target.value)} /></div>
                   <div><label className={label}>Mins</label>
-                    <select className={input} value={duration} onChange={e => setDuration(e.target.value)}>
+                    <SearchSelect className={input} value={duration} onChange={e => setDuration(e.target.value)}>
                       <option value={15}>15</option><option value={30}>30</option><option value={45}>45</option><option value={60}>60</option><option value={90}>90</option>
-                    </select></div>
+                    </SearchSelect></div>
                 </div>
                 <div><label className={label}>Attendees (comma separated)</label><input className={input} value={attendees} onChange={e => setAttendees(e.target.value)} placeholder="customer@example.com" /></div>
                 <div><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={2} value={notes} onChange={e => setNotes(e.target.value)} /></div>

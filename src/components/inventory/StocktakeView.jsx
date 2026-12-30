@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { ClipboardCheck } from 'lucide-react';
 import { parseSerials, csvExport } from '../../lib/inventoryOps';
+import SearchSelect from '../SearchSelect.jsx';
 
 const input = "w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper placeholder-dim focus:outline-none focus:border-ember";
 const label = "text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block";
@@ -103,10 +104,10 @@ export default function StocktakeView({ profile }) {
           {!active ? (
             <div className="glass-card rounded-2xl p-5 flex items-end gap-3 flex-wrap">
               <div><label className={label}>Scope</label>
-                <select className={input + ' !w-60'} value={scopeWh} onChange={e => setScopeWh(e.target.value)}>
+                <SearchSelect className={input + ' !w-60'} value={scopeWh} onChange={e => setScopeWh(e.target.value)}>
                   <option value="all">All warehouses ({serials.length} serials)</option>
                   {warehouses.map(w => <option key={w.id} value={w.id}>{w.name} ({serials.filter(r => r.warehouse_id === w.id).length})</option>)}
-                </select></div>
+                </SearchSelect></div>
               {canWrite && <button onClick={start} className="btn-glass px-5 py-2.5 rounded-xl text-sm font-semibold">Start stocktake</button>}
               <div className="text-[11px] text-dim w-full">Counts everything currently in stock{scopeWh !== 'all' ? ' at the chosen warehouse' : ''}. You can pause and resume.</div>
             </div>

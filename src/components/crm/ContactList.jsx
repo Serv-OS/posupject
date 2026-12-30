@@ -5,6 +5,7 @@ import { primaryLead, LEAD_STAGES, LEAD_STAGE_MAP } from '../../lib/leadStages';
 import { ListContainer, RecordCard, CardHead, Chip, ChipRow } from './cardKit.jsx';
 import { useStickyState } from '../../lib/stickyState';
 import { downloadListPdf } from '../../lib/listPdf';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function ContactList({ profile, onSelect }) {
   const [contacts, setContacts] = useState([]);
@@ -166,13 +167,13 @@ export default function ContactList({ profile, onSelect }) {
         <input value={search} onChange={e => setFilter('search', e.target.value)}
           placeholder="Search contacts..."
           className="px-3 py-1.5 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember w-72" />
-        <select value={leadFilter} onChange={e => setFilter('leadFilter', e.target.value)}
+        <SearchSelect value={leadFilter} onChange={e => setFilter('leadFilter', e.target.value)}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="all">All contacts</option>
           <option value="any">Has a lead</option>
           <option value="none">No lead</option>
           {LEAD_STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </SearchSelect>
         <button onClick={exportPdf} disabled={!filtered.length}
           className="ml-auto px-3 py-1.5 text-sm text-muted border border-bdr rounded hover:text-paper transition disabled:opacity-50">
           Export PDF
@@ -188,8 +189,8 @@ export default function ContactList({ profile, onSelect }) {
               <div><label className={label}>Email</label><input className={input} type="email" value={nc.email} onChange={e => set('email', e.target.value)} /></div>
               <div><label className={label}>Phone</label><input className={input} value={nc.phone} onChange={e => set('phone', e.target.value)} /></div>
               <div><label className={label}>Job title</label><input className={input} value={nc.job_title} onChange={e => set('job_title', e.target.value)} /></div>
-              <div><label className={label}>Company</label><select className={input} value={nc.company_id} onChange={e => set('company_id', e.target.value)}>
-                <option value="">— None —</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              <div><label className={label}>Company</label><SearchSelect className={input} value={nc.company_id} onChange={e => set('company_id', e.target.value)}>
+                <option value="">— None —</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
               <div><label className={label}>Source</label><input className={input} value={nc.source} onChange={e => set('source', e.target.value)} placeholder="e.g. referral, event" /></div>
             </div>
             <div><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={2} value={nc.notes} onChange={e => set('notes', e.target.value)} /></div>

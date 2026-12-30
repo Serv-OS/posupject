@@ -10,6 +10,7 @@ import InvoicesCard from './InvoicesCard.jsx';
 import ScheduleMeeting from './ScheduleMeeting.jsx';
 import { primaryLead } from '../../lib/leadStages';
 import { loadRegions, localTimeForPhone } from '../../lib/region';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function ContactDetail({ contactId, profile, onClose, onNavigate, onCreateLead }) {
   const [contact, setContact] = useState(null);
@@ -114,8 +115,8 @@ export default function ContactDetail({ contactId, profile, onClose, onNavigate,
                 <div><label className={label}>Phone</label><input className={input} value={draft.phone || ''} onChange={e => set('phone', e.target.value)} /></div>
                 <div><label className={label}>Job title</label><input className={input} value={draft.job_title || ''} onChange={e => set('job_title', e.target.value)} /></div>
                 <div><label className={label}>Source</label><input className={input} value={draft.source || ''} onChange={e => set('source', e.target.value)} /></div>
-                <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
                 <div className="flex items-end"><label className="flex items-center gap-2 cursor-pointer py-2">
                   <input type="checkbox" checked={draft.marketing_opt_in || false} onChange={e => set('marketing_opt_in', e.target.checked)} className="accent-ember" />
                   <span className="text-sm text-paper">Marketing opt-in</span></label></div>

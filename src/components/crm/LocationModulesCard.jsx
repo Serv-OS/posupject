@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Manage a location's product modules in place. Self-contained + optimistic:
 // adds, status changes and bulk updates all write to the DB and patch local
@@ -144,10 +145,10 @@ export default function LocationModulesCard({ locationId, canWrite }) {
         {canWrite && sel.size > 0 && (
           <div className="flex items-center gap-2 px-2.5 py-2 bg-ember/10 border border-ember/25 rounded-lg text-xs">
             <span className="text-ember-deep font-semibold whitespace-nowrap">{sel.size} selected</span>
-            <select value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}
+            <SearchSelect value={bulkStatus} onChange={e => setBulkStatus(e.target.value)}
               className="ml-auto px-2 py-1 bg-card border border-bdr rounded text-paper focus:outline-none focus:border-ember">
               {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-            </select>
+            </SearchSelect>
             <button onClick={bulkApply} className="px-2.5 py-1 bg-ember text-white rounded font-semibold shrink-0">Apply</button>
             <button onClick={() => setSel(new Set())} className="text-dim hover:text-paper shrink-0">Clear</button>
           </div>
@@ -173,10 +174,10 @@ export default function LocationModulesCard({ locationId, canWrite }) {
                 )}
                 <span className="text-sm text-paper flex-1 min-w-0 truncate">{modName(row.module_id)}</span>
                 {canWrite ? (
-                  <select value={row.status} onChange={e => setStatus(row, e.target.value)}
+                  <SearchSelect value={row.status} onChange={e => setStatus(row, e.target.value)}
                     className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded focus:outline-none cursor-pointer ${STATUS_STYLE[row.status] || ''}`}>
                     {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-                  </select>
+                  </SearchSelect>
                 ) : (
                   <span className={`px-2 py-0.5 text-[10px] font-bold uppercase rounded ${STATUS_STYLE[row.status] || ''}`}>{row.status}</span>
                 )}

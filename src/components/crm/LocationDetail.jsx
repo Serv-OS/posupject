@@ -25,6 +25,7 @@ import { primaryLead } from '../../lib/leadStages';
 // Deals carry their own currency (GBP or USD, set from the quote): never a bare £.
 import { fmtMoney0 } from '../../lib/money';
 import { fmtDay } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Venue dates are shown in full, the way the edit boxes take them.
 const DMY_FULL = { day: '2-digit', month: '2-digit', year: 'numeric' };
@@ -379,17 +380,17 @@ export default function LocationDetail({ locationId, profile, onClose, onNavigat
             <Card title="Edit Location">
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Name</label><input className={input} value={draft.name || ''} onChange={e => set('name', e.target.value)} /></div>
-                <div><label className={label}>Status</label><select className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
-                  {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}</select></div>
+                <div><label className={label}>Status</label><SearchSelect className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
+                  {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}</SearchSelect></div>
                 <div><label className={label}>Venue type</label><input className={input} value={draft.venue_type || ''} onChange={e => set('venue_type', e.target.value)} placeholder="restaurant, bar, cafe..." /></div>
                 <div><label className={label}>Covers</label><input className={input} type="number" value={draft.covers || ''} onChange={e => set('covers', e.target.value ? parseInt(e.target.value) : null)} /></div>
                 <div><label className={label}>Address</label><input className={input} value={draft.address || ''} onChange={e => set('address', e.target.value)} /></div>
                 <div><label className={label}>City</label><input className={input} value={draft.city || ''} onChange={e => set('city', e.target.value)} /></div>
                 <div>
                   <label className={label}>Country</label>
-                  <select className={input} value={draft.country || 'GB'} onChange={e => set('country', e.target.value)}>
+                  <SearchSelect className={input} value={draft.country || 'GB'} onChange={e => set('country', e.target.value)}>
                     <option value="GB">United Kingdom</option><option value="US">United States</option>
-                  </select>
+                  </SearchSelect>
                   <div className="text-[10px] text-dim mt-1">Sets the money this site trades in. New sites default to the UK.</div>
                 </div>
                 <div><label className={label}>Postcode</label><input className={input} value={draft.postcode || ''} onChange={e => set('postcode', e.target.value)} /></div>
@@ -418,8 +419,8 @@ export default function LocationDetail({ locationId, profile, onClose, onNavigat
                 <div><label className={label}>Actual install date</label><input className={input} type="date" value={draft.actual_install_date || ''} onChange={e => set('actual_install_date', e.target.value || null)} /></div>
                 <div><label className={label}>Go-live date</label><input className={input} type="date" value={draft.go_live_date || ''} onChange={e => set('go_live_date', e.target.value || null)} /></div>
                 <div><label className={label}>Activation date</label><input className={input} type="date" value={draft.activation_date || ''} onChange={e => set('activation_date', e.target.value || null)} /></div>
-                <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
               </div>
               <div className="mt-3"><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={3} value={draft.notes || ''} onChange={e => set('notes', e.target.value)} /></div>
               <div className="flex gap-2 mt-4">

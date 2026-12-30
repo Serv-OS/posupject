@@ -18,6 +18,7 @@ import { primaryLead } from '../../lib/leadStages';
 import { priorityLabel } from '../../lib/priority';
 // Deals carry their own currency (GBP or USD, set from the quote): never a bare £.
 import { fmtMoney0 } from '../../lib/money';
+import SearchSelect from '../SearchSelect.jsx';
 const STATUS_COLORS = {
   prospect: 'bg-blue-100 text-blue-700 border border-blue-200',
   onboarding: 'bg-orange-100 text-orange-700 border border-orange-200',
@@ -199,13 +200,13 @@ export default function CompanyDetail({ companyId, profile, onClose, onNavigate,
                 <div><label className={label}>City</label><input className={input} value={draft.city || ''} onChange={e => set('city', e.target.value)} /></div>
                 <div><label className={label}>Postcode</label><input className={input} value={draft.postcode || ''} onChange={e => set('postcode', e.target.value)} /></div>
                 {/* Drives invoice/quote currency defaults (GB→GBP, US→USD) */}
-                <div><label className={label}>Country</label><select className={input} value={draft.country || ''} onChange={e => set('country', e.target.value || null)}>
+                <div><label className={label}>Country</label><SearchSelect className={input} value={draft.country || ''} onChange={e => set('country', e.target.value || null)}>
                   <option value="">Not set — treated as United Kingdom</option>
-                  <option value="GB">United Kingdom</option><option value="US">United States</option></select></div>
+                  <option value="GB">United Kingdom</option><option value="US">United States</option></SearchSelect></div>
                 <div><label className={label}>Employees</label><input className={input} type="number" value={draft.employee_count || ''} onChange={e => set('employee_count', e.target.value ? parseInt(e.target.value) : null)} /></div>
                 <div><label className={label}>Source</label><input className={input} value={draft.source || ''} onChange={e => set('source', e.target.value)} /></div>
-                <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                  <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
               </div>
               <div className="mt-3"><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={3} value={draft.notes || ''} onChange={e => set('notes', e.target.value)} /></div>
               <div className="flex gap-2 mt-4">

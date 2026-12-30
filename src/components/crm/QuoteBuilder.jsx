@@ -12,6 +12,7 @@ import { sortQuoteLines, saasStartText, customerRecurring } from '../../lib/quot
 import { deleteQuote, QUOTE_DELETABLE, QUOTE_ACCEPTED_MSG, NOT_ON_DEAL_MSG } from './QuotesPanel.jsx';
 import { Card, Mono, MobileSheet, SheetRow, EditSheet, PrimaryBtn, GhostBtn } from './ui.jsx';
 import OrderHardwareModal from '../inventory/OrderHardwareModal.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Build the customer-safe card-processing breakdown frozen onto the quote.
 // Excludes buy rate & margin — customer only sees current vs our effective rate + saving.
@@ -636,10 +637,10 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                 )}
                 {canWrite && (
                   <div className="ml-auto flex items-center gap-2">
-                    <select className={cell + ' text-xs'} value="" onChange={e => { const p = products.find(x => x.id === e.target.value); if (p) addProduct(p); e.target.value = ''; }}>
+                    <SearchSelect className={cell + ' text-xs'} value="" onChange={e => { const p = products.find(x => x.id === e.target.value); if (p) addProduct(p); e.target.value = ''; }}>
                       <option value="">+ Add product…</option>
                       {forSale.map(p => <option key={p.id} value={p.id}>{CAT_LABEL[p.category]}: {p.name} ({listPrice(p, cur)})</option>)}
-                    </select>
+                    </SearchSelect>
                     <button onClick={addCustom} className="text-xs text-ember hover:text-ember-deep font-medium">+ Custom</button>
                   </div>
                 )}
@@ -659,11 +660,11 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                     <textarea className={cell + ' w-full text-xs resize-none'} rows={Math.max(1, String(it.description || '').split('\n').length)} value={it.description || ''} onChange={e => updateItem(idx, { description: e.target.value })} placeholder="Description (shown on the quote)" />
                     <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
                       <div><span className="text-[9px] text-dim block">Category</span>
-                        <select className={cell + ' w-full text-xs'} value={it.category} onChange={e => updateItem(idx, { category: e.target.value })}>
-                          {Object.entries(CAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                        <SearchSelect className={cell + ' w-full text-xs'} value={it.category} onChange={e => updateItem(idx, { category: e.target.value })}>
+                          {Object.entries(CAT_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</SearchSelect></div>
                       <div><span className="text-[9px] text-dim block">Billing</span>
-                        <select className={cell + ' w-full text-xs'} value={it.billing_type} onChange={e => updateItem(idx, { billing_type: e.target.value })}>
-                          <option value="one_off">One-off</option><option value="monthly">Monthly</option><option value="annual">Annual</option><option value="usage">Usage</option></select></div>
+                        <SearchSelect className={cell + ' w-full text-xs'} value={it.billing_type} onChange={e => updateItem(idx, { billing_type: e.target.value })}>
+                          <option value="one_off">One-off</option><option value="monthly">Monthly</option><option value="annual">Annual</option><option value="usage">Usage</option></SearchSelect></div>
                       <div><span className="text-[9px] text-dim block">Qty</span><input type="number" className={cell + ' w-full'} value={it.qty} onChange={e => updateItem(idx, { qty: e.target.value })} /></div>
                       <div><span className="text-[9px] text-dim block">Unit {currencySymbol(cur)}</span><input type="number" className={cell + ' w-full'} value={it.unit_price} onChange={e => updateItem(idx, { unit_price: e.target.value })} /></div>
                       <div><span className="text-[9px] text-dim block">Disc %</span><input type="number" className={cell + ' w-full'} value={it.discount} onChange={e => updateItem(idx, { discount: e.target.value })} /></div>
@@ -711,15 +712,15 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
             <div className="glass-card rounded-2xl p-4 space-y-3">
               <div className="text-sm font-bold text-paper">Settings</div>
               <div className="grid grid-cols-2 gap-3">
-                <div><label className={label}>Status</label><select className={input} value={quote.status} onChange={e => setQ('status', e.target.value)}>
-                  {['draft','sent','viewed','signed','paid','won','declined','expired','void'].map(s => <option key={s} value={s}>{s}</option>)}</select></div>
-                <div><label className={label}>Currency</label><select className={input} value={cur} onChange={e => changeCurrency(e.target.value)} disabled={curLocked}>
-                  <option value="GBP">GBP £</option><option value="USD">USD $</option></select></div>
+                <div><label className={label}>Status</label><SearchSelect className={input} value={quote.status} onChange={e => setQ('status', e.target.value)}>
+                  {['draft','sent','viewed','signed','paid','won','declined','expired','void'].map(s => <option key={s} value={s}>{s}</option>)}</SearchSelect></div>
+                <div><label className={label}>Currency</label><SearchSelect className={input} value={cur} onChange={e => changeCurrency(e.target.value)} disabled={curLocked}>
+                  <option value="GBP">GBP £</option><option value="USD">USD $</option></SearchSelect></div>
                 <div className="col-span-2"><label className={label}>Customer (company)</label>
-                  <select className={input} value={quote.company_id || ''} onChange={e => changeCompany(e.target.value)} disabled={companyLocked || !canWrite}>
+                  <SearchSelect className={input} value={quote.company_id || ''} onChange={e => changeCompany(e.target.value)} disabled={companyLocked || !canWrite}>
                     {!quote.company_id && <option value="">— None —</option>}
                     {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select>
+                  </SearchSelect>
                   {companyLocked && <div className="text-[11px] text-dim mt-1">An accepted quote stays with the customer who accepted it.</div>}
                   {siteCompany && !companyLocked && (
                     <div className="mt-2 flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[12px] text-amber-900">
@@ -729,10 +730,10 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                   )}
                 </div>
                 <div className="col-span-2"><label className={label}>Location (install site)</label>
-                  <select className={input} value={quote.location_id || ''} onChange={e => setQ('location_id', e.target.value || null)}>
+                  <SearchSelect className={input} value={quote.location_id || ''} onChange={e => setQ('location_id', e.target.value || null)}>
                     <option value="">— None —</option>
                     {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  </select>
+                  </SearchSelect>
                   {/* The deal this quote counts towards. The database puts a
                       quote on its site's deal when it is saved, so a site
                       with no deal is said plainly rather than left blank. */}
@@ -750,8 +751,8 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                     <input type="number" min="0" max="365" className={input + ' !w-24'} value={quote.saas_start_days ?? 0} onChange={e => setQ('saas_start_days', e.target.value)} />
                     <span className="text-xs text-muted">days after go-live</span>
                   </div></div>
-                <div><label className={label}>Payment terms</label><select className={input} value={quote.payment_terms} onChange={e => setQ('payment_terms', e.target.value)}>
-                  <option value="pay_now">Charge full now</option><option value="deposit">Deposit</option><option value="invoice_later">Invoice later</option></select></div>
+                <div><label className={label}>Payment terms</label><SearchSelect className={input} value={quote.payment_terms} onChange={e => setQ('payment_terms', e.target.value)}>
+                  <option value="pay_now">Charge full now</option><option value="deposit">Deposit</option><option value="invoice_later">Invoice later</option></SearchSelect></div>
                 {quote.payment_terms === 'deposit' && <div><label className={label}>Deposit %</label><input type="number" className={input} value={quote.deposit_percent || 0} onChange={e => setQ('deposit_percent', e.target.value)} /></div>}
               </div>
             </div>
@@ -762,7 +763,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                 {canWrite && company && <button onClick={() => setNewProc(true)} className="ml-auto text-xs text-ember hover:text-ember-deep font-medium">+ New</button>}
               </div>
               {!company ? <div className="text-[11px] text-dim">Add a company to the quote to attach a savings proposal.</div> : (<>
-                <select className={input} value={quote.processing_account_id || ''} onChange={e => setQ('processing_account_id', e.target.value || null)}>
+                <SearchSelect className={input} value={quote.processing_account_id || ''} onChange={e => setQ('processing_account_id', e.target.value || null)}>
                   <option value="">— None —</option>
                   {[['This customer', true], ['Other customers', false]].map(([groupLabel, own]) => {
                     const group = procAccounts.filter(a => !!a.isOwn === own);
@@ -773,7 +774,7 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
                       </optgroup>
                     );
                   })}
-                </select>
+                </SearchSelect>
                 {(() => {
                   // A card is priced in its own region's currency. Attaching a US
                   // card to a GBP quote would put dollars on a pound document and

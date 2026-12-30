@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Your booking page, from the inside: the link to share, the hours you are
 // bookable, and who has booked.
@@ -203,18 +204,18 @@ export default function BookingsPanel({ profile }) {
           <div className="text-sm font-bold text-paper">The call</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <L label="Name"><input className={input + ' w-full'} value={bt.name} onChange={e => setBt(p => ({ ...p, name: e.target.value }))} disabled={!canWrite} /></L>
-            <L label="Length"><select className={input + ' w-full'} value={bt.duration_mins} onChange={e => setBt(p => ({ ...p, duration_mins: +e.target.value }))} disabled={!canWrite}>
-              {[15,20,30,45,60].map(n => <option key={n} value={n}>{n} min</option>)}</select></L>
-            <L label="Gap either side"><select className={input + ' w-full'} value={bt.buffer_mins} onChange={e => setBt(p => ({ ...p, buffer_mins: +e.target.value }))} disabled={!canWrite}>
-              {[0,5,10,15,30].map(n => <option key={n} value={n}>{n} min</option>)}</select></L>
-            <L label="Your timezone"><select className={input + ' w-full'} value={bt.timezone} onChange={e => setBt(p => ({ ...p, timezone: e.target.value }))} disabled={!canWrite}>
-              {[...new Set([bt.timezone, myZone, ...ZONES])].map(z => <option key={z} value={z}>{z.replace(/_/g,' ')}</option>)}</select></L>
-            <L label="Least notice"><select className={input + ' w-full'} value={bt.min_notice_hrs} onChange={e => setBt(p => ({ ...p, min_notice_hrs: +e.target.value }))} disabled={!canWrite}>
-              {[1,2,4,12,24,48].map(n => <option key={n} value={n}>{n} hours</option>)}</select></L>
-            <L label="How far ahead"><select className={input + ' w-full'} value={bt.max_days_ahead} onChange={e => setBt(p => ({ ...p, max_days_ahead: +e.target.value }))} disabled={!canWrite}>
-              {[7,14,30,60,90].map(n => <option key={n} value={n}>{n} days</option>)}</select></L>
-            <L label="Slot every"><select className={input + ' w-full'} value={bt.slot_step_mins} onChange={e => setBt(p => ({ ...p, slot_step_mins: +e.target.value }))} disabled={!canWrite}>
-              {[15,30,60].map(n => <option key={n} value={n}>{n} min</option>)}</select></L>
+            <L label="Length"><SearchSelect className={input + ' w-full'} value={bt.duration_mins} onChange={e => setBt(p => ({ ...p, duration_mins: +e.target.value }))} disabled={!canWrite}>
+              {[15,20,30,45,60].map(n => <option key={n} value={n}>{n} min</option>)}</SearchSelect></L>
+            <L label="Gap either side"><SearchSelect className={input + ' w-full'} value={bt.buffer_mins} onChange={e => setBt(p => ({ ...p, buffer_mins: +e.target.value }))} disabled={!canWrite}>
+              {[0,5,10,15,30].map(n => <option key={n} value={n}>{n} min</option>)}</SearchSelect></L>
+            <L label="Your timezone"><SearchSelect className={input + ' w-full'} value={bt.timezone} onChange={e => setBt(p => ({ ...p, timezone: e.target.value }))} disabled={!canWrite}>
+              {[...new Set([bt.timezone, myZone, ...ZONES])].map(z => <option key={z} value={z}>{z.replace(/_/g,' ')}</option>)}</SearchSelect></L>
+            <L label="Least notice"><SearchSelect className={input + ' w-full'} value={bt.min_notice_hrs} onChange={e => setBt(p => ({ ...p, min_notice_hrs: +e.target.value }))} disabled={!canWrite}>
+              {[1,2,4,12,24,48].map(n => <option key={n} value={n}>{n} hours</option>)}</SearchSelect></L>
+            <L label="How far ahead"><SearchSelect className={input + ' w-full'} value={bt.max_days_ahead} onChange={e => setBt(p => ({ ...p, max_days_ahead: +e.target.value }))} disabled={!canWrite}>
+              {[7,14,30,60,90].map(n => <option key={n} value={n}>{n} days</option>)}</SearchSelect></L>
+            <L label="Slot every"><SearchSelect className={input + ' w-full'} value={bt.slot_step_mins} onChange={e => setBt(p => ({ ...p, slot_step_mins: +e.target.value }))} disabled={!canWrite}>
+              {[15,30,60].map(n => <option key={n} value={n}>{n} min</option>)}</SearchSelect></L>
             <L label="Calendar"><input className={input + ' w-full'} value={bt.host_email || ''} onChange={e => setBt(p => ({ ...p, host_email: e.target.value }))} disabled={!canWrite} /></L>
             <L label="Link ending"><input className={input + ' w-full font-mono text-xs'} value={bt.slug}
               onChange={e => setBt(p => ({ ...p, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))} disabled={!canWrite} /></L>

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 import { PRIORITIES, PRIORITY_LABEL } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const FIELD_TYPES = ['text', 'email', 'tel', 'textarea', 'select'];
 const MAPS_COMMON = [
   { v: 'none', l: "Don't map (store as note)" },
@@ -154,24 +155,24 @@ export default function FormBuilder({ formId, profile, onClose, onNavigate }) {
                 <div><label className={label}>Description</label><textarea className={input + ' resize-none'} rows={2} value={form.description || ''} onChange={e => set('description', e.target.value)} placeholder="Shown under the title" /></div>
                 <div className="grid grid-cols-2 gap-3">
                   <div><label className={label}>Submissions go to</label>
-                    <select className={input} value={form.destination} onChange={e => set('destination', e.target.value)}>
+                    <SearchSelect className={input} value={form.destination} onChange={e => set('destination', e.target.value)}>
                       <option value="lead">Leads pipeline</option><option value="support">Support inbox</option>
-                    </select></div>
+                    </SearchSelect></div>
                   <div><label className={label}>Source tag</label><input className={input} value={form.source_tag || ''} onChange={e => set('source_tag', e.target.value)} placeholder="homepage" /></div>
                 </div>
                 <div><label className={label}>Submit button label</label><input className={input} value={form.settings?.submit_label || ''} onChange={e => setSetting('submit_label', e.target.value)} placeholder="Submit" /></div>
                 <div><label className={label}>Layout columns</label>
-                  <select className={input} value={form.settings?.columns || 1} onChange={e => setSetting('columns', Number(e.target.value))}>
+                  <SearchSelect className={input} value={form.settings?.columns || 1} onChange={e => setSetting('columns', Number(e.target.value))}>
                     <option value={1}>1 column</option><option value={2}>2 columns</option><option value={3}>3 columns</option>
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Success message</label><textarea className={input + ' resize-none'} rows={2} value={form.settings?.success_message || ''} onChange={e => setSetting('success_message', e.target.value)} placeholder="Thanks — we'll be in touch." /></div>
                 <div><label className={label}>Redirect URL (optional)</label><input className={input} value={form.settings?.redirect_url || ''} onChange={e => setSetting('redirect_url', e.target.value)} placeholder="https://… after submit" /></div>
                 <div><label className={label}>Default priority</label>
-                  <select className={input} value={form.settings?.default_priority || (form.destination === 'support' ? 'P2' : 'warm')} onChange={e => setSetting('default_priority', e.target.value)}>
+                  <SearchSelect className={input} value={form.settings?.default_priority || (form.destination === 'support' ? 'P2' : 'warm')} onChange={e => setSetting('default_priority', e.target.value)}>
                     {form.destination === 'support'
                       ? PRIORITIES.map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)
                       : ['hot','warm','medium','cold'].map(p => <option key={p} value={p}>{p}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <label className="flex items-center gap-2 pt-1 cursor-pointer">
                   <input type="checkbox" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} />
                   <span className="text-sm text-paper">Form is live</span>
@@ -244,12 +245,12 @@ export default function FormBuilder({ formId, profile, onClose, onNavigate }) {
                       <button onClick={() => removeField(idx)} className="text-red-500 hover:text-red-600 text-sm shrink-0">×</button>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
-                      <select className={input + ' text-xs'} value={f.type} onChange={e => updateField(idx, { type: e.target.value })}>
+                      <SearchSelect className={input + ' text-xs'} value={f.type} onChange={e => updateField(idx, { type: e.target.value })}>
                         {FIELD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                      </select>
-                      <select className={input + ' text-xs'} value={f.maps_to || 'none'} onChange={e => updateField(idx, { maps_to: e.target.value })}>
+                      </SearchSelect>
+                      <SearchSelect className={input + ' text-xs'} value={f.maps_to || 'none'} onChange={e => updateField(idx, { maps_to: e.target.value })}>
                         {mapsOptions(form.destination).map(m => <option key={m.v} value={m.v}>{m.l}</option>)}
-                      </select>
+                      </SearchSelect>
                     </div>
                     {f.type === 'select' && (
                       <input className={input + ' text-xs'} value={(f.options || []).join(', ')}

@@ -6,6 +6,7 @@ import {
   GROUPS, formContext, visibleSections, visibleFields, titleOf, labelOf, optionLabel,
   formatOf, formatDob, isEmpty, progress, regionFor, representativeName, heldEntryOf,
 } from '../../lib/onboardingForm';
+import SearchSelect from '../SearchSelect.jsx';
 
 // The onboarding pack, from our side: send it, chase it, read it.
 //
@@ -629,11 +630,11 @@ function VenuePicker({ venueId, setVenueId, locations, canWrite, company }) {
       <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">
         Venue being onboarded
       </label>
-      <select className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper"
+      <SearchSelect className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper"
         value={venueId} onChange={e => setVenueId(e.target.value)}>
         <option value="">Choose the venue</option>
         {locations.map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` · ${l.city}` : ''}</option>)}
-      </select>
+      </SearchSelect>
       {!venueId ? (
         <div className="text-[10px] text-amber mt-1">
           Required. Their menu, logo and table plan attach here, so it must be the site being installed, not the group.

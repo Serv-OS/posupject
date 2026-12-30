@@ -7,6 +7,7 @@ import SlaBadge from './SlaBadge.jsx';
 import { ListContainer, RecordCard, CardHead, Chip, ChipRow, MetaRow, OwnerTag } from './cardKit.jsx';
 
 import { PRIORITY_LABEL, priorityLabel } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const STAGE_STYLES = {
   new: 'bg-blue-100 text-blue-700 border border-blue-200',
   in_progress: 'bg-orange-100 text-orange-700 border border-orange-200',
@@ -204,12 +205,12 @@ export default function TicketList({ profile, onSelect, onNavigate }) {
       <div className="px-6 py-3 border-b border-bdr flex items-center gap-2">
         <input value={filter.search} onChange={e => setFilter({ ...filter, search: e.target.value })}
           placeholder="Search tickets..." className="px-3 py-1.5 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember w-56" />
-        <select value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}
+        <SearchSelect value={filter.status} onChange={e => setFilter({ ...filter, status: e.target.value })}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="open">Open</option>
           <option value="all">All</option>
           {Object.entries(STAGE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        </SearchSelect>
         <button type="button" onClick={exportPdf} disabled={exporting || !filtered.length}
           className="ml-auto px-3 py-1.5 text-sm text-muted border border-bdr rounded disabled:opacity-50">
           {exporting ? 'Building PDF...' : 'Export PDF'}
@@ -222,38 +223,38 @@ export default function TicketList({ profile, onSelect, onNavigate }) {
             <input className={input} value={subject} onChange={e => setSubject(e.target.value)} placeholder="Ticket subject" autoFocus />
             <textarea className={input + ' resize-none'} rows={2} value={description} onChange={e => setDescription(e.target.value)} placeholder="Description (optional)" />
             <div className="flex gap-2 items-center flex-wrap">
-              <select className={input + ' w-56'} value={newLocation} onChange={e => handleLocationChange(e.target.value)}>
+              <SearchSelect className={input + ' w-56'} value={newLocation} onChange={e => handleLocationChange(e.target.value)}>
                 <option value="">Select location...</option>
                 {locations.map(l => {
                   const co = companies.find(c => c.id === l.company_id);
                   return <option key={l.id} value={l.id}>{l.name} ({co?.name || '?'})</option>;
                 })}
-              </select>
+              </SearchSelect>
               {companyId && (
                 <span className="px-3 py-2 bg-slate-50 border border-slate-200 rounded text-xs text-slate-600 flex items-center gap-1.5">
                   {'\u{1F3E2}'} {companies.find(c => c.id === companyId)?.name || ''}
                 </span>
               )}
               {!newLocation && (
-                <select className={input + ' w-44'} value={companyId} onChange={e => setCompanyId(e.target.value)}>
+                <SearchSelect className={input + ' w-44'} value={companyId} onChange={e => setCompanyId(e.target.value)}>
                   <option value="">Or company...</option>
                   {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SearchSelect>
               )}
-              <select className={input + ' w-56'} value={contactId} onChange={e => setContactId(e.target.value)}>
+              <SearchSelect className={input + ' w-56'} value={contactId} onChange={e => setContactId(e.target.value)}>
                 <option value="">Raise for a person (optional)…</option>
                 {contacts.map(c => {
                   const nm = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Unnamed';
                   return <option key={c.id} value={c.id}>{nm}{c.email ? ` — ${c.email}` : ''}</option>;
                 })}
-              </select>
-              <select className={input + ' w-24'} value={priority} onChange={e => setPriority(e.target.value)}>
+              </SearchSelect>
+              <SearchSelect className={input + ' w-24'} value={priority} onChange={e => setPriority(e.target.value)}>
                 <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option>
-              </select>
-              <select className={input + ' w-36'} value={ticketType} onChange={e => setTicketType(e.target.value)}>
+              </SearchSelect>
+              <SearchSelect className={input + ' w-36'} value={ticketType} onChange={e => setTicketType(e.target.value)}>
                 <option value="support">Support</option><option value="bug">Bug</option>
                 <option value="feature_request">Feature Req</option><option value="billing">Billing</option><option value="other">Other</option>
-              </select>
+              </SearchSelect>
               <button type="submit" className="px-4 py-2 bg-ember text-white text-sm font-semibold rounded shrink-0">Create</button>
               <button type="button" onClick={() => { setShowCreate(false); setNewLocation(''); setCompanyId(''); setContactId(''); setDescription(''); }}
                 className="px-3 py-2 text-sm text-muted border border-bdr rounded shrink-0">Cancel</button>

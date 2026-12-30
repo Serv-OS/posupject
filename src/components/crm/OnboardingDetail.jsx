@@ -8,6 +8,7 @@ import ActivityTimeline from './ActivityTimeline.jsx';
 import OnboardingPackCard from './OnboardingPackCard.jsx';
 import AttachmentsCard from './AttachmentsCard.jsx';
 import { fmtDay } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STAGES = [
   'kickoff','hardware_ordered','hardware_shipped','account_menu_config',
@@ -241,29 +242,29 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
             <Card title="Edit Onboarding">
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Stage</label>
-                  <select className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
+                  <SearchSelect className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
                     {[...STAGES, ON_HOLD].map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Owner</label>
-                  <select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                  <SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
                     <option value="">Unassigned</option>
                     {members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Job type</label>
-                  <select className={input} value={draft.job_type || ''} onChange={e => set('job_type', e.target.value || null)}>
+                  <SearchSelect className={input} value={draft.job_type || ''} onChange={e => set('job_type', e.target.value || null)}>
                     <option value="">— None —</option>
                     {[...new Set([...jobTypes, ...(draft.job_type ? [draft.job_type] : [])])].sort().map(jt => (
                       <option key={jt} value={jt}>{jt}</option>
                     ))}
-                  </select>
+                  </SearchSelect>
                   <div className="text-[10px] text-dim mt-1">Types come from your template auto-rules (Project templates screen). Picking one auto-creates its projects.</div></div>
               </div>
               <div className="grid grid-cols-2 gap-3 mt-3">
                 <div><label className={label}>Install location</label>
-                  <select className={input} value={draft.location_id || ''} onChange={e => set('location_id', e.target.value || null)}>
+                  <SearchSelect className={input} value={draft.location_id || ''} onChange={e => set('location_id', e.target.value || null)}>
                     <option value="">— None —</option>
                     {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Onboarding call (date &amp; time)</label>
                   <input type="datetime-local" className={input} value={(draft.kickoff_at || '').slice(0, 16)} onChange={e => set('kickoff_at', e.target.value || null)} /></div>
                 <div><label className={label}>Expected install date</label>
@@ -321,7 +322,7 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
                 ) : canWrite && locations.length ? (
                   // One pick, right here: no trip into Edit.
                   <div>
-                    <select className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper" value=""
+                    <SearchSelect className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper" value=""
                       onChange={async e => {
                         if (!e.target.value) return;
                         const { error } = await supabase.from('onboardings').update({ location_id: e.target.value }).eq('id', onboardingId);
@@ -330,7 +331,7 @@ export default function OnboardingDetail({ onboardingId, profile, onClose, onNav
                       }}>
                       <option value="">Choose the site being installed</option>
                       {locations.map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` · ${l.city}` : ''}</option>)}
-                    </select>
+                    </SearchSelect>
                     <div className="text-[10px] text-amber mt-1">The quote had no site, so pick it once here.</div>
                   </div>
                 ) : <Empty>No venue set. Use Edit to choose which site this job is for.</Empty>}

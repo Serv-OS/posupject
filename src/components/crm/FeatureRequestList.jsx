@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { ListContainer, RecordCard, CardHead, Chip, ChipRow, MetaRow, OwnerTag } from './cardKit.jsx';
 
 import { PRIORITY_LABEL } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const STATUS_STYLES = {
   new: 'bg-blue-100 text-blue-700 border border-blue-200',
   under_review: 'bg-purple-100 text-purple-700 border border-purple-200',
@@ -116,12 +117,12 @@ export default function FeatureRequestList({ profile, onSelect }) {
       <div className="px-6 py-3 border-b border-bdr flex items-center gap-2">
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search..."
           className="px-3 py-1.5 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember w-56" />
-        <select value={filter} onChange={e => setFilter(e.target.value)}
+        <SearchSelect value={filter} onChange={e => setFilter(e.target.value)}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="open">Open</option>
           <option value="all">All</option>
           {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        </SearchSelect>
       </div>
 
       {showCreate && (
@@ -130,9 +131,9 @@ export default function FeatureRequestList({ profile, onSelect }) {
             <input className={input} value={title} onChange={e => setTitle(e.target.value)} placeholder="Feature request title" autoFocus />
             <div className="flex gap-2">
               <input className={input + ' flex-1'} value={description} onChange={e => setDescription(e.target.value)} placeholder="Description (optional)" />
-              <select className="px-2 py-2 bg-card border border-bdr rounded text-sm text-paper" value={priority} onChange={e => setPriority(e.target.value)}>
+              <SearchSelect className="px-2 py-2 bg-card border border-bdr rounded text-sm text-paper" value={priority} onChange={e => setPriority(e.target.value)}>
                 <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option>
-              </select>
+              </SearchSelect>
               <button type="submit" className="px-4 py-2 bg-ember text-ink text-sm font-semibold rounded shrink-0">Create</button>
               <button type="button" onClick={() => setShowCreate(false)} className="px-3 py-2 text-sm text-muted border border-bdr rounded shrink-0">Cancel</button>
             </div>

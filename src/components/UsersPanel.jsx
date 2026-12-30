@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import TeamActivity from './TeamActivity.jsx';
+import SearchSelect from './SearchSelect.jsx';
 
 const FUNCTIONS_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
@@ -155,12 +156,12 @@ export default function UsersPanel({ profile }) {
                   <input type="email" required value={inviteEmail} onChange={e => setInviteEmail(e.target.value)}
                     placeholder="email@example.com" autoFocus
                     className={`col-span-7 px-3 py-2 ${input}`}/>
-                  <select value={inviteRole} onChange={e => setInviteRole(e.target.value)}
+                  <SearchSelect value={inviteRole} onChange={e => setInviteRole(e.target.value)}
                     className={`col-span-3 px-2 py-2 ${input}`}>
                     <option value="owner">Owner</option>
                     <option value="editor">Editor</option>
                     <option value="viewer">Viewer</option>
-                  </select>
+                  </SearchSelect>
                   <button type="submit"
                     className="col-span-2 px-3 py-2 bg-ember text-ink rounded text-sm font-semibold hover:bg-ember-deep transition">
                     Invite
@@ -194,12 +195,12 @@ export default function UsersPanel({ profile }) {
                     </div>
                   </div>
                   <div className="col-span-3">
-                    <select value={inv.role} onChange={e => changeInviteRole(inv.email, e.target.value)}
+                    <SearchSelect value={inv.role} onChange={e => changeInviteRole(inv.email, e.target.value)}
                       className={`w-full px-2 py-1 ${input} text-xs`}>
                       <option value="owner">Owner</option>
                       <option value="editor">Editor</option>
                       <option value="viewer">Viewer</option>
-                    </select>
+                    </SearchSelect>
                   </div>
                   <div className="col-span-3 flex justify-end gap-1.5">
                     <button onClick={() => setPwTarget({ email: inv.email, name: inv.email, invite: true })}
@@ -242,12 +243,12 @@ export default function UsersPanel({ profile }) {
                   {u.id === profile.id ? (
                     <span className="px-2 py-0.5 bg-ember/20 text-ember text-[10px] font-bold uppercase rounded">{u.role} (you)</span>
                   ) : (
-                    <select value={u.role} onChange={e => changeRole(u.id, e.target.value)}
+                    <SearchSelect value={u.role} onChange={e => changeRole(u.id, e.target.value)}
                       className={`px-2 py-1 ${input} text-xs`}>
                       <option value="owner">Owner</option>
                       <option value="editor">Editor</option>
                       <option value="viewer">Viewer</option>
-                    </select>
+                    </SearchSelect>
                   )}
                   {/* The bank feed is private: the owner sees it, and editors only when switched on here. */}
                   {u.role === 'editor' && (
@@ -281,12 +282,12 @@ export default function UsersPanel({ profile }) {
                   </div>
                   <div className="flex items-center gap-1 mt-1">
                     <span className="text-[9px] text-dim uppercase tracking-wider shrink-0">Expenses</span>
-                    <select value={u.default_expense_paid_by || 'personal'} onChange={e => changePaidBy(u.id, e.target.value)}
+                    <SearchSelect value={u.default_expense_paid_by || 'personal'} onChange={e => changePaidBy(u.id, e.target.value)}
                       title="How this person's new expense claims default: reimburse them, or record only (company card)"
                       className={`px-1.5 py-0.5 ${input} text-[10px]`}>
                       <option value="personal">Reimburse</option>
                       <option value="company_card">Company card</option>
-                    </select>
+                    </SearchSelect>
                   </div>
                 </div>
                 <div className="col-span-1 flex justify-end gap-1">

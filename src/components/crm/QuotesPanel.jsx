@@ -7,6 +7,7 @@ import { useStickyState } from '../../lib/stickyState';
 import { downloadListPdf } from '../../lib/listPdf';
 import { currencyForCountry } from '../../lib/region';
 import { fmtDay, isPastDay, toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 const fmtD = (d) => fmtDay(d, undefined, 'en-GB', '—');
 
@@ -202,17 +203,17 @@ export default function QuotesPanel({ profile, onNavigate }) {
             <div className="glass-card rounded-2xl p-4 flex items-end gap-3 flex-wrap">
               <div className="flex-1 min-w-44">
                 <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Company</label>
-                <select className={input + ' w-full'} value={newCompany} onChange={e => setNewCompany(e.target.value)}>
+                <SearchSelect className={input + ' w-full'} value={newCompany} onChange={e => setNewCompany(e.target.value)}>
                   <option value="">— Optional —</option>
                   {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                </SearchSelect>
               </div>
               <div className="flex-1 min-w-44">
                 <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Contact</label>
-                <select className={input + ' w-full'} value={newContact} onChange={e => setNewContact(e.target.value)}>
+                <SearchSelect className={input + ' w-full'} value={newContact} onChange={e => setNewContact(e.target.value)}>
                   <option value="">— Optional —</option>
                   {contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}
-                </select>
+                </SearchSelect>
               </div>
               <button onClick={createQuote} className="btn-glass px-4 py-2 rounded-xl text-sm font-semibold">Create</button>
               <button onClick={() => setCreating(false)} className="p-2 text-muted hover:text-paper"><X size={16} /></button>

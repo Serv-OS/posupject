@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import AssociationManager from './AssociationManager.jsx';
 
 import { PRIORITY_LABEL, priorityLabel } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const STATUSES = ['new','under_review','planned','in_progress','shipped','declined'];
 const STATUS_LABELS = { new:'New', under_review:'Under Review', planned:'Planned', in_progress:'In Progress', shipped:'Shipped', declined:'Declined' };
 const STATUS_STYLES = {
@@ -120,18 +121,18 @@ export default function FeatureRequestDetail({ requestId, profile, onClose, onNa
               <div><label className={label}>Title</label><input className={input} value={draft.title || ''} onChange={e => set('title', e.target.value)} /></div>
               <div><label className={label}>Description</label><textarea className={input + ' resize-none'} rows={4} value={draft.description || ''} onChange={e => set('description', e.target.value)} /></div>
               <div className="grid grid-cols-2 gap-3">
-                <div><label className={label}>Status</label><select className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
-                  {STATUSES.map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}</select></div>
-                <div><label className={label}>Priority</label><select className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
-                  <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option></select></div>
-                <div><label className={label}>Requested by</label><select className={input} value={draft.requested_by || ''} onChange={e => set('requested_by', e.target.value || null)}>
+                <div><label className={label}>Status</label><SearchSelect className={input} value={draft.status} onChange={e => set('status', e.target.value)}>
+                  {STATUSES.map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}</SearchSelect></div>
+                <div><label className={label}>Priority</label><SearchSelect className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
+                  <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option></SearchSelect></div>
+                <div><label className={label}>Requested by</label><SearchSelect className={input} value={draft.requested_by || ''} onChange={e => set('requested_by', e.target.value || null)}>
                   <option value="">None</option>
                   {contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}
-                </select></div>
-                <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                </SearchSelect></div>
+                <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
                   <option value="">Unassigned</option>
                   {members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}
-                </select></div>
+                </SearchSelect></div>
               </div>
               <div className="flex gap-2"><button onClick={save} className="px-4 py-2 bg-ember text-ink text-sm font-semibold rounded">Save</button>
                 <button onClick={() => setEditing(false)} className="px-4 py-2 text-sm text-muted border border-bdr rounded">Cancel</button></div>

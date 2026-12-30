@@ -5,6 +5,7 @@ import { currencyForCountry } from '../../lib/region';
 import { computeMileage, taxYearBounds } from '../../lib/rates.js';
 import { ytdMilesBefore, canDo, EXPENSE_ACTIONS, STATUS_LABEL, STATUS_BADGE, isApprover, PAID_BY, isCompanyPaid, buildApprovePatch } from '../../lib/expenseOps.js';
 import AttachmentsCard from '../crm/AttachmentsCard.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 const nowIso = () => new Date().toISOString();
 const fmtDT = (d) => d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -179,8 +180,8 @@ export default function ExpenseBuilder({ expenseId, profile, onClose, onNavigate
                 <>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={label}>Vehicle</label>
-                      <select className={input} disabled={!editable} value={exp.vehicle_type || 'car_van'} onChange={e => set('vehicle_type', e.target.value)}>
-                        <option value="car_van">Car / van</option><option value="motorcycle">Motorcycle</option><option value="bicycle">Bicycle</option></select></div>
+                      <SearchSelect className={input} disabled={!editable} value={exp.vehicle_type || 'car_van'} onChange={e => set('vehicle_type', e.target.value)}>
+                        <option value="car_van">Car / van</option><option value="motorcycle">Motorcycle</option><option value="bicycle">Bicycle</option></SearchSelect></div>
                     <div><label className={label}>Journey date</label><input type="date" className={input} disabled={!editable} value={exp.journey_date || exp.expense_date || ''} onChange={e => set('journey_date', e.target.value)} /></div>
                     <div><label className={label}>From</label><input className={input} disabled={!editable} value={exp.from_location || ''} onChange={e => set('from_location', e.target.value)} /></div>
                     <div><label className={label}>To</label><input className={input} disabled={!editable} value={exp.to_location || ''} onChange={e => set('to_location', e.target.value)} /></div>
@@ -249,37 +250,37 @@ export default function ExpenseBuilder({ expenseId, profile, onClose, onNavigate
             <div className="glass-card rounded-2xl p-4 space-y-3">
               <div className="text-sm font-bold text-paper">Details</div>
               <div><label className={label}>Category</label>
-                <select className={input} disabled={!editable} value={exp.category_id || ''} onChange={e => set('category_id', e.target.value || null)}>
-                  <option value="">—</option>{cats.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
+                <SearchSelect className={input} disabled={!editable} value={exp.category_id || ''} onChange={e => set('category_id', e.target.value || null)}>
+                  <option value="">—</option>{cats.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchSelect></div>
               <div><label className={label}>Currency</label>
-                <select className={input} disabled={!editable || exp.type === 'mileage'} value={cur} onChange={e => set('currency', e.target.value)}>
+                <SearchSelect className={input} disabled={!editable || exp.type === 'mileage'} value={cur} onChange={e => set('currency', e.target.value)}>
                   <option value="GBP">GBP £ (UK — VAT)</option>
                   <option value="USD">USD $ (US — sales tax)</option>
-                </select>
+                </SearchSelect>
                 {exp.type === 'mileage' && <div className="text-[10px] text-dim mt-1">Mileage is paid at HMRC rates, so it is always in pounds.</div>}</div>
               <div><label className={label}>Paid by</label>
-                <select className={input} disabled={!editable} value={exp.paid_by || 'personal'} onChange={e => set('paid_by', e.target.value)}>
-                  {Object.entries(PAID_BY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                <SearchSelect className={input} disabled={!editable} value={exp.paid_by || 'personal'} onChange={e => set('paid_by', e.target.value)}>
+                  {Object.entries(PAID_BY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</SearchSelect>
                 {isCompanyPaid(exp) && <div className="text-[10px] text-dim mt-1">Recorded for {taxLbl} &amp; reporting only — it won't appear in a reimbursement run.</div>}</div>
               {!isCompanyPaid(exp) && (
                 <div><label className={label}>Reimburse to</label>
-                  <select className={input} disabled={!isApprover(profile) && !editable} value={exp.reimburse_to_user_id || exp.submitter_id || ''} onChange={e => set('reimburse_to_user_id', e.target.value)}>
-                    {people.map(p => <option key={p.id} value={p.id}>{p.display_name || p.id.slice(0, 6)}</option>)}</select></div>
+                  <SearchSelect className={input} disabled={!isApprover(profile) && !editable} value={exp.reimburse_to_user_id || exp.submitter_id || ''} onChange={e => set('reimburse_to_user_id', e.target.value)}>
+                    {people.map(p => <option key={p.id} value={p.id}>{p.display_name || p.id.slice(0, 6)}</option>)}</SearchSelect></div>
               )}
               <div><label className={label}>Cost context</label>
                 <div className="flex gap-1 bg-card rounded-xl p-0.5">
                   {['ongoing', 'deal'].map(c => <button key={c} disabled={!editable} onClick={() => set('cost_context', c)} className={`flex-1 px-3 py-1.5 rounded-lg text-xs font-semibold ${exp.cost_context === c ? 'bg-ember text-white' : 'text-muted'}`}>{c === 'deal' ? 'Deal cost' : 'Ongoing'}</button>)}</div></div>
               <div><label className={label}>Customer</label>
-                <select className={input} disabled={!editable} value={exp.company_id || ''} onChange={e => {
+                <SearchSelect className={input} disabled={!editable} value={exp.company_id || ''} onChange={e => {
                   const id = e.target.value || null;
                   set('company_id', id); set('location_id', null);
                   // No site is picked on a claim, so the company's country decides.
                   if (id && preSubmit) set('currency', currencyForCountry(companies.find(c => c.id === id)?.country));
                 }}>
-                  <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+                  <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
               <div><label className={label}>Deal</label>
-                <select className={input} disabled={!editable} value={exp.deal_id || ''} onChange={e => set('deal_id', e.target.value || null)}>
-                  <option value="">—</option>{deals.filter(d => !exp.company_id || d.company_id === exp.company_id).map(d => <option key={d.id} value={d.id}>{d.title}</option>)}</select></div>
+                <SearchSelect className={input} disabled={!editable} value={exp.deal_id || ''} onChange={e => set('deal_id', e.target.value || null)}>
+                  <option value="">—</option>{deals.filter(d => !exp.company_id || d.company_id === exp.company_id).map(d => <option key={d.id} value={d.id}>{d.title}</option>)}</SearchSelect></div>
             </div>
             {exp.status === 'paid' && <div className="glass-card rounded-2xl p-4 text-sm">
               <div className="text-emerald-600 font-semibold">{isCompanyPaid(exp) ? `Company card ${fmtDT(exp.paid_at)}` : `Paid ${fmtDT(exp.paid_at)}`}</div>

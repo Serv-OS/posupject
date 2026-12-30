@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Plus, Check, Trash2, Sparkles, Eye, X } from 'lucide-react';
+import SearchSelect from '../SearchSelect.jsx';
 
 const FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
@@ -162,20 +163,20 @@ export default function HandoverView({ profile, onNavigate }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <span className={label}>Aimed at</span>
-                  <select className={input} value={draft.for_user_id} onChange={e => setDraft({ ...draft, for_user_id: e.target.value })}>
+                  <SearchSelect className={input} value={draft.for_user_id} onChange={e => setDraft({ ...draft, for_user_id: e.target.value })}>
                     <option value="">Everyone</option>
                     {people.filter(p => p.id !== profile.id).map(p => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
-                  </select>
+                  </SearchSelect>
                 </div>
                 <div>
                   <span className={label}>Tickets it is about</span>
-                  <select className={input} value=""
+                  <SearchSelect className={input} value=""
                     onChange={e => { const id = e.target.value; if (id && !draft.ticket_ids.includes(id)) setDraft({ ...draft, ticket_ids: [...draft.ticket_ids, id] }); }}>
                     <option value="">+ Link a ticket…</option>
                     {tickets.filter(t => !draft.ticket_ids.includes(t.id)).map(t => (
                       <option key={t.id} value={t.id}>#{t.ticket_number} {t.subject?.slice(0, 50)}</option>
                     ))}
-                  </select>
+                  </SearchSelect>
                 </div>
               </div>
               {draft.ticket_ids.length > 0 && (

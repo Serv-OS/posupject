@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { PackagePlus, Plus, Trash2 } from 'lucide-react';
 import { INV_CATEGORIES, CONDITIONS, parseSerials, nsSerial, stockIn, supplierCurrency } from '../../lib/inventoryOps';
 import { currencySymbol } from '../../lib/money';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Product cost prices are GBP list (same rule as the quote catalogue), so they
 // are only prefilled into a line struck in GBP.
@@ -113,9 +114,9 @@ export default function StockInView({ profile }) {
           <div className="glass-card rounded-2xl p-5 grid grid-cols-1 md:grid-cols-3 gap-3">
             <div><label className={label}>Warehouse</label>
               <div className="flex gap-1.5">
-                <select className={input} value={warehouse} onChange={e => setWarehouse(e.target.value)}>
+                <SearchSelect className={input} value={warehouse} onChange={e => setWarehouse(e.target.value)}>
                   {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-                </select>
+                </SearchSelect>
                 <button type="button" title="Add warehouse" onClick={async () => {
                   const name = prompt('New warehouse / stock location name:');
                   if (!name?.trim()) return;
@@ -128,10 +129,10 @@ export default function StockInView({ profile }) {
               <input className={input} list="inv-suppliers" value={supplierName} onChange={e => setSupplierName(e.target.value)} placeholder="Supplier name" />
               <datalist id="inv-suppliers">{suppliers.map(s => <option key={s.id} value={s.name} />)}</datalist></div>
             <div><label className={label}>Purchase order (locks costs)</label>
-              <select className={input} value={poNumber} onChange={e => pickPO(e.target.value)}>
+              <SearchSelect className={input} value={poNumber} onChange={e => pickPO(e.target.value)}>
                 <option value="">No PO</option>
                 {orders.map(o => <option key={o.id} value={o.po_number}>{o.po_number} — {o.supplier_name}</option>)}
-              </select></div>
+              </SearchSelect></div>
           </div>
 
           {linesState.map((l, i) => (
@@ -142,23 +143,23 @@ export default function StockInView({ profile }) {
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div><label className={label}>Product</label>
-                  <select className={input} value={l.product_id} onChange={e => pickProduct(i, e.target.value)}>
+                  <SearchSelect className={input} value={l.product_id} onChange={e => pickProduct(i, e.target.value)}>
                     <option value="">Select…</option>
                     {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Category</label>
-                  <select className={input} value={l.category} onChange={e => set(i, 'category', e.target.value)}>
+                  <SearchSelect className={input} value={l.category} onChange={e => set(i, 'category', e.target.value)}>
                     <option value="">Select…</option>
                     {INV_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Unit cost {sym} {poNumber && <span className="text-emerald-600">(PO-locked)</span>}</label>
                   <input className={input} value={l.unit_cost} onChange={e => set(i, 'unit_cost', e.target.value)} placeholder="0.00" disabled={!!poNumber} /></div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Condition</label>
-                  <select className={input} value={l.condition} onChange={e => set(i, 'condition', e.target.value)}>
+                  <SearchSelect className={input} value={l.condition} onChange={e => set(i, 'condition', e.target.value)}>
                     {CONDITIONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div className="flex items-end gap-4 pb-1">
                   <label className="flex items-center gap-1.5 text-xs text-muted cursor-pointer">
                     <input type="checkbox" checked={l.used} onChange={e => set(i, 'used', e.target.checked)} className="accent-ember" /> Used unit (permanent flag)

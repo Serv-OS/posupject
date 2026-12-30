@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { cardMoneyTotals, monthOptions } from '../../lib/cardMoney';
+import SearchSelect from '../SearchSelect.jsx';
 
 const money = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP' }).format((Number(minor) || 0) / 100);
 const whole = (minor, ccy) => new Intl.NumberFormat(ccy === 'USD' ? 'en-US' : 'en-GB', { style: 'currency', currency: ccy || 'GBP', maximumFractionDigits: 0 }).format((Number(minor) || 0) / 100);
@@ -45,9 +46,9 @@ export default function CardMoneyTab() {
     <div className="space-y-4">
       <div className="flex items-center gap-3 flex-wrap">
         <div className="text-sm text-muted flex-1 min-w-[260px]">Card payments taken by our venues, read live from Adyen's records in ServOS. <b className="text-paper">ServOS keeps</b> = card fees the venue paid, less Adyen's cost, less FranPOS's share ({fixed || 'their buy rate'}).</div>
-        <select value={month} onChange={e => setMonth(e.target.value)} className="px-3 py-2 rounded-lg border border-bdr bg-card text-paper text-sm">
+        <SearchSelect value={month} onChange={e => setMonth(e.target.value)} className="px-3 py-2 rounded-lg border border-bdr bg-card text-paper text-sm">
           {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-        </select>
+        </SearchSelect>
       </div>
 
       {err && <div className="glass-card rounded-2xl p-5 text-sm text-red-500">{err}</div>}

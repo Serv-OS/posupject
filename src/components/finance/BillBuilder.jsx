@@ -6,6 +6,7 @@ import { currencyForCountry } from '../../lib/region.js';
 import { isUkVat } from '../../lib/branding.js';
 import { canDeleteBill, deleteBill, billLabel } from '../../lib/billOps.js';
 import AttachmentsCard from '../crm/AttachmentsCard.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STATUS = ['draft', 'to_pay', 'partially_paid', 'paid', 'void'];
 const STATUS_LABEL = { draft: 'Draft', to_pay: 'To pay', partially_paid: 'Partially paid', paid: 'Paid', void: 'Void' };
@@ -221,9 +222,9 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                       <div><span className="text-[9px] text-dim block">{inc ? `Unit ${sym} (inc ${taxLbl})` : `Unit ${sym} (net)`}</span><input type="number" className={cell + ' w-full'} value={l.unit_price} onChange={e => setLine(i, { unit_price: e.target.value })} /></div>
                       <div><span className="text-[9px] text-dim block">{taxLbl} %</span><input type="number" className={cell + ' w-full'} value={l.tax_rate ?? defaultTaxRateFor(cur)} onChange={e => setLine(i, { tax_rate: e.target.value })} /></div>
                       <div className="col-span-2"><span className="text-[9px] text-dim block">Category</span>
-                        <select className={cell + ' w-full'} value={l.category_id || ''} onChange={e => setLine(i, { category_id: e.target.value || null })}>
+                        <SearchSelect className={cell + ' w-full'} value={l.category_id || ''} onChange={e => setLine(i, { category_id: e.target.value || null })}>
                           <option value="">—</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                        </select></div>
+                        </SearchSelect></div>
                     </div>
                     <div className="text-right text-xs text-muted">{inc && <>Inc <span className="text-paper font-mono">{m(lineNet(l))}</span> · </>}Net <span className="text-paper font-mono font-semibold">{m(lNet(l))}</span></div>
                   </div>
@@ -255,10 +256,10 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
               <div><label className={label}>Supplier</label>
                 {!newSup ? (
                   <>
-                    <select className={input} value={bill.supplier_id || ''} onChange={e => (e.target.value === '__new' ? startNewSupplier() : pickSupplier(e.target.value))}>
+                    <SearchSelect className={input} value={bill.supplier_id || ''} onChange={e => (e.target.value === '__new' ? startNewSupplier() : pickSupplier(e.target.value))}>
                       <option value="">—</option>{suppliers.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                       <option value="__new">+ New supplier…</option>
-                    </select>
+                    </SearchSelect>
                     <button type="button" onClick={startNewSupplier} className="text-[11px] text-ember font-semibold mt-1">+ New supplier</button>
                   </>
                 ) : (
@@ -268,9 +269,9 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                     <input autoFocus className={input} placeholder="Supplier name" value={newSup.name} onChange={e => setNewSup(v => ({ ...v, name: e.target.value }))} />
                     <input className={input} placeholder="VAT number (optional), e.g. GB123456789" value={newSup.vat_number} onChange={e => setNewSup(v => ({ ...v, vat_number: e.target.value }))} />
                     <input className={input} placeholder="Email (optional)" value={newSup.email} onChange={e => setNewSup(v => ({ ...v, email: e.target.value }))} />
-                    <select className={input} value={newSup.default_category_id} onChange={e => setNewSup(v => ({ ...v, default_category_id: e.target.value }))}>
+                    <SearchSelect className={input} value={newSup.default_category_id} onChange={e => setNewSup(v => ({ ...v, default_category_id: e.target.value }))}>
                       <option value="">Usual category (optional)</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                    </select>
+                    </SearchSelect>
                     <div className="flex gap-2">
                       <button type="button" disabled={!newSup.name.trim() || newSup.saving} onClick={saveNewSupplier} className="btn-glass px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50">{newSup.saving ? 'Adding…' : 'Add supplier'}</button>
                       <button type="button" onClick={() => setNewSup(null)} className="btn-ghost px-3 py-1.5 rounded-lg text-xs">Cancel</button>
@@ -284,15 +285,15 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                 <div><label className={label}>Due date</label><input type="date" className={input} value={bill.due_date || ''} onChange={e => set('due_date', e.target.value)} /></div>
               </div>
               <div><label className={label}>Currency</label>
-                <select className={input} disabled={!ccyEditable} value={cur} onChange={e => changeCurrency(e.target.value)}>
+                <SearchSelect className={input} disabled={!ccyEditable} value={cur} onChange={e => changeCurrency(e.target.value)}>
                   <option value="GBP">GBP £ (UK, VAT)</option>
                   <option value="USD">USD $ (US, sales tax)</option>
-                </select>
+                </SearchSelect>
                 {savedStatus && savedStatus !== 'draft' && <div className="text-[10px] text-dim mt-1">Fixed once the bill is raised.</div>}</div>
               <div><label className={label}>Default category</label>
-                <select className={input} value={bill.category_id || ''} onChange={e => set('category_id', e.target.value || null)}>
+                <SearchSelect className={input} value={bill.category_id || ''} onChange={e => set('category_id', e.target.value || null)}>
                   <option value="">—</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                </select></div>
+                </SearchSelect></div>
             </div>
 
             <div className="glass-card rounded-2xl p-4 space-y-3">
@@ -306,17 +307,17 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                 <div className="text-[10px] text-dim mt-1">{bill.cost_context === 'deal' ? 'Cost of winning/delivering a specific deal.' : 'Recurring cost of servicing this customer/location.'}</div>
               </div>
               <div><label className={label}>Customer</label>
-                <select className={input} value={bill.company_id || ''} onChange={e => { const id = e.target.value || null; set('company_id', id); set('location_id', null); if (id) followCustomer(null, id); }}>
+                <SearchSelect className={input} value={bill.company_id || ''} onChange={e => { const id = e.target.value || null; set('company_id', id); set('location_id', null); if (id) followCustomer(null, id); }}>
                   <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></div>
+                </SearchSelect></div>
               <div><label className={label}>Location</label>
-                <select className={input} value={bill.location_id || ''} onChange={e => { const id = e.target.value || null; set('location_id', id); if (id) followCustomer(id, bill.company_id); }}>
+                <SearchSelect className={input} value={bill.location_id || ''} onChange={e => { const id = e.target.value || null; set('location_id', id); if (id) followCustomer(id, bill.company_id); }}>
                   <option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
-                </select></div>
+                </SearchSelect></div>
               <div><label className={label}>Deal</label>
-                <select className={input} value={bill.deal_id || ''} onChange={e => set('deal_id', e.target.value || null)}>
+                <SearchSelect className={input} value={bill.deal_id || ''} onChange={e => set('deal_id', e.target.value || null)}>
                   <option value="">—</option>{deals.filter(d => !bill.company_id || d.company_id === bill.company_id).map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
-                </select></div>
+                </SearchSelect></div>
             </div>
 
             {/* HMRC input-VAT reclaim: UK instance AND a sterling bill. A dollar
@@ -337,9 +338,9 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
             <div className="glass-card rounded-2xl p-4 space-y-3">
               <div className="text-sm font-bold text-paper">Payment</div>
               <div><label className={label}>Status</label>
-                <select className={input} value={bill.status} onChange={e => set('status', e.target.value)}>
+                <SearchSelect className={input} value={bill.status} onChange={e => set('status', e.target.value)}>
                   {STATUS.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                </select>
+                </SearchSelect>
                 {savedStatus && savedStatus !== 'draft' && (
                   <div className="text-[10px] text-dim mt-1">Raised bills can't be deleted — set <span className="text-paper">Void</span> to retire one. Only drafts can be deleted.</div>
                 )}</div>

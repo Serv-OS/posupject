@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { parseCSV } from '../../lib/csv';
+import SearchSelect from '../SearchSelect.jsx';
 
 const TARGETS = {
   companies: {
@@ -147,10 +148,10 @@ function ImportTab({ profile }) {
         <div className="flex items-center gap-3 flex-wrap">
           <div>
             <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Import into</label>
-            <select className={input} value={target} onChange={e => { setTarget(e.target.value); setParsed(null); setResult(null); }}>
+            <SearchSelect className={input} value={target} onChange={e => { setTarget(e.target.value); setParsed(null); setResult(null); }}>
               <option value="companies">Companies</option>
               <option value="contacts">Contacts</option>
-            </select>
+            </SearchSelect>
           </div>
           <div className="flex-1">
             <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">CSV file</label>
@@ -168,10 +169,10 @@ function ImportTab({ profile }) {
             {fields.map(f => (
               <div key={f.key} className="flex items-center gap-3">
                 <div className="w-44 text-sm text-paper">{f.label}{f.required && <span className="text-ember"> *</span>}</div>
-                <select className={input + ' flex-1'} value={mapping[f.key] || ''} onChange={e => setMapping(m => ({ ...m, [f.key]: e.target.value }))}>
+                <SearchSelect className={input + ' flex-1'} value={mapping[f.key] || ''} onChange={e => setMapping(m => ({ ...m, [f.key]: e.target.value }))}>
                   <option value="">— Skip —</option>
                   {parsed.headers.map(h => <option key={h} value={h}>{h}</option>)}
-                </select>
+                </SearchSelect>
                 <div className="w-40 text-[11px] text-dim truncate">{mapping[f.key] ? `e.g. ${parsed.rows[0][mapping[f.key]] || ''}` : ''}</div>
               </div>
             ))}
@@ -260,11 +261,11 @@ function DuplicatesTab({ profile }) {
   return (
     <div className="max-w-3xl space-y-4">
       <div className="flex items-center gap-3">
-        <select className="px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember"
+        <SearchSelect className="px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember"
           value={target} onChange={e => setTarget(e.target.value)}>
           <option value="companies">Companies (by name)</option>
           <option value="contacts">Contacts (by email)</option>
-        </select>
+        </SearchSelect>
         <div className="text-sm text-muted">{loading ? 'Scanning…' : `${groups.length} duplicate group${groups.length !== 1 ? 's' : ''} found`}</div>
       </div>
 

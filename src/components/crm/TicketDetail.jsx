@@ -11,6 +11,7 @@ import TimerButton from './TimerButton.jsx';
 import { loadRegions, localTimeForPhone } from '../../lib/region';
 
 import { PRIORITY_LABEL, PRIORITY_OPTIONS, priorityLabel } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const STAGES = ['new','in_progress','waiting_on_customer','escalated','resolved','closed'];
 const STAGE_LABELS = { new:'New', in_progress:'In Progress', waiting_on_customer:'Waiting on Customer', escalated:'Escalated', resolved:'Resolved', closed:'Closed' };
 const STAGE_STYLES = {
@@ -286,10 +287,10 @@ export default function TicketDetail({ ticketId, profile, onClose, onNavigate })
             {/* Stage: chips strip on desktop, a one-tap native picker on phones */}
             {canWrite ? (
               <span className="lg:hidden relative inline-flex">
-                <select value={ticket.stage} onChange={e => changeStage(e.target.value)} aria-label="Ticket status"
+                <SearchSelect value={ticket.stage} onChange={e => changeStage(e.target.value)} aria-label="Ticket status"
                   className={`appearance-none pl-2 pr-6 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${STAGE_STYLES[ticket.stage]}`}>
                   {STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
-                </select>
+                </SearchSelect>
                 <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] opacity-70">{'▾'}</span>
               </span>
             ) : (
@@ -384,28 +385,28 @@ export default function TicketDetail({ ticketId, profile, onClose, onNavigate })
                 <div><label className={label}>Subject</label><input className={input} value={draft.subject || ''} onChange={e => set('subject', e.target.value)} /></div>
                 <div><label className={label}>Description</label><textarea className={input + ' resize-none'} rows={4} value={draft.description || ''} onChange={e => set('description', e.target.value)} /></div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div><label className={label}>Stage</label><select className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
-                    {STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}</select></div>
-                  <div><label className={label}>Priority</label><select className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
-                    <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option></select></div>
-                  <div><label className={label}>Type</label><select className={input} value={draft.ticket_type || 'support'} onChange={e => set('ticket_type', e.target.value)}>
-                    <option value="support">Support</option><option value="bug">Bug</option><option value="feature_request">Feature Request</option><option value="billing">Billing</option><option value="other">Other</option></select></div>
-                  <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                    <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
-                  <div><label className={label}>Company</label><select className={input} value={draft.company_id}
+                  <div><label className={label}>Stage</label><SearchSelect className={input} value={draft.stage} onChange={e => set('stage', e.target.value)}>
+                    {STAGES.map(s => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Priority</label><SearchSelect className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
+                    <option value="P0">{PRIORITY_LABEL.P0}</option><option value="P1">{PRIORITY_LABEL.P1}</option><option value="P2">{PRIORITY_LABEL.P2}</option><option value="P3">{PRIORITY_LABEL.P3}</option></SearchSelect></div>
+                  <div><label className={label}>Type</label><SearchSelect className={input} value={draft.ticket_type || 'support'} onChange={e => set('ticket_type', e.target.value)}>
+                    <option value="support">Support</option><option value="bug">Bug</option><option value="feature_request">Feature Request</option><option value="billing">Billing</option><option value="other">Other</option></SearchSelect></div>
+                  <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                    <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Company</label><SearchSelect className={input} value={draft.company_id}
                     onChange={e => {
                       const cid = e.target.value;
                       const theirs = locations.filter(l => l.company_id === cid);
                       // One site is not a guess; several is, so make them pick.
                       setDraft(d => ({ ...d, company_id: cid, location_id: theirs.length === 1 ? theirs[0].id : null }));
                     }}>
-                    {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-                  <div><label className={label}>Site</label><select className={input} value={draft.location_id || ''} onChange={e => set('location_id', e.target.value || null)}>
+                    {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Site</label><SearchSelect className={input} value={draft.location_id || ''} onChange={e => set('location_id', e.target.value || null)}>
                     <option value="">Not site specific</option>
                     {locations.filter(l => !draft.company_id || l.company_id === draft.company_id)
-                      .map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` — ${l.city}` : ''}</option>)}</select></div>
-                  <div><label className={label}>Channel</label><select className={input} value={draft.channel || ''} onChange={e => set('channel', e.target.value || null)}>
-                    <option value="">Not set</option><option value="email">Email</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="phone">Phone</option><option value="web">Web</option></select></div>
+                      .map(l => <option key={l.id} value={l.id}>{l.name}{l.city ? ` — ${l.city}` : ''}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Channel</label><SearchSelect className={input} value={draft.channel || ''} onChange={e => set('channel', e.target.value || null)}>
+                    <option value="">Not set</option><option value="email">Email</option><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option><option value="phone">Phone</option><option value="web">Web</option></SearchSelect></div>
                   <div><label className={label}>Customer email</label><input className={input} value={draft.customer_email || ''} onChange={e => set('customer_email', e.target.value)} placeholder="customer@example.com" /></div>
                   <div><label className={label}>Customer phone</label><input className={input} value={draft.customer_phone || ''} onChange={e => set('customer_phone', e.target.value)} placeholder="+44..." /></div>
                 </div>
@@ -673,10 +674,10 @@ function InlineSelect({ label, value, options, onChange }) {
   return (
     <div>
       <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-0.5">{label}</div>
-      <select value={value} onChange={e => onChange(e.target.value)}
+      <SearchSelect value={value} onChange={e => onChange(e.target.value)}
         className="w-full px-2 py-1.5 bg-card border border-bdr rounded-lg text-sm text-paper focus:outline-none focus:border-ember cursor-pointer">
         {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
+      </SearchSelect>
     </div>
   );
 }

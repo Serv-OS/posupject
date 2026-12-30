@@ -8,6 +8,7 @@ import { supplierFor, paymentLine, greeting, payState } from '../../../supabase/
 import { parseSerials, receiveShipment, fmtCost, supplierCurrency, shipmentCurrency, shippedByProduct } from '../../lib/inventoryOps';
 import { CURRENCIES, currencySymbol, taxLabelFor, defaultTaxRateFor } from '../../lib/money';
 import { fmtDay } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Product cost prices are GBP list (same rule as the quote catalogue), so they
 // are only prefilled into a PO / shipment / stock-in line struck in GBP.
@@ -298,9 +299,9 @@ function POModal({ orders, regions, products, suppliers, profile, onClose, onSav
       <div className="space-y-4">
         <div className="grid grid-cols-3 gap-3">
           <div><label className={label}>Buying company</label>
-            <select className={input} value={region} onChange={e => pickRegion(e.target.value)}>
+            <SearchSelect className={input} value={region} onChange={e => pickRegion(e.target.value)}>
               {['UK', 'US'].map(c => <option key={c} value={c}>{c} · {(regions || []).find(r => r.code === c)?.business_name || (c === 'US' ? 'ServOS App Inc' : 'ServOS UK')}</option>)}
-            </select></div>
+            </SearchSelect></div>
           <div className="col-span-2"><label className={label}>Deliver to</label>
             <textarea className={input + ' resize-none'} rows={2} value={deliverTo} onChange={e => setDeliverTo(e.target.value)} placeholder="Delivery address the supplier ships to" /></div>
         </div>
@@ -315,9 +316,9 @@ function POModal({ orders, regions, products, suppliers, profile, onClose, onSav
         {rows.map((r, i) => (
           <div key={i} className="grid grid-cols-[1fr_64px_84px_64px_32px] gap-2 items-end">
             <div><label className={label}>Product</label>
-              <select className={input} value={r.product_id} onChange={e => pick(i, e.target.value)}>
+              <SearchSelect className={input} value={r.product_id} onChange={e => pick(i, e.target.value)}>
                 <option value="">Select…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select></div>
+              </SearchSelect></div>
             <div><label className={label}>Qty</label><input type="number" min="1" className={input} value={r.qty} onChange={e => set(i, 'qty', e.target.value)} /></div>
             <div><label className={label}>Unit {sym}</label><input className={input} value={r.unit_cost} onChange={e => set(i, 'unit_cost', e.target.value)} /></div>
             <div><label className={label}>{taxLabel} %</label><input className={input} value={r.tax_rate ?? ''} onChange={e => set(i, 'tax_rate', e.target.value)} placeholder={String(defaultTaxRateFor(ccy))} /></div>
@@ -392,9 +393,9 @@ function ShipmentModal({ order, suppliers, products, warehouses, allShipments, o
             <input className={input} list="ship-suppliers" value={supplierName} onChange={e => setSupplierName(e.target.value)} />
             <datalist id="ship-suppliers">{suppliers.map(s => <option key={s.id} value={s.name} />)}</datalist></div>
           <div><label className={label}>To warehouse</label>
-            <select className={input} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
+            <SearchSelect className={input} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
               {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select></div>
+            </SearchSelect></div>
           <div><label className={label}>ETA</label><input type="date" className={input} value={eta} onChange={e => setEta(e.target.value)} /></div>
           <div><label className={label}>Freight {sym} (split/unit)</label><input className={input} value={freight} onChange={e => setFreight(e.target.value)} placeholder="0" /></div>
         </div>
@@ -402,9 +403,9 @@ function ShipmentModal({ order, suppliers, products, warehouses, allShipments, o
           <div key={i} className="grid grid-cols-[1fr_90px_110px_32px] gap-2 items-end">
             <div><label className={label}>Product</label>
               {order ? <input className={input} value={r.product_name} disabled />
-                : <select className={input} value={r.product_id} onChange={e => pick(i, e.target.value)}>
+                : <SearchSelect className={input} value={r.product_id} onChange={e => pick(i, e.target.value)}>
                   <option value="">Select…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>}</div>
+                </SearchSelect>}</div>
             <div><label className={label}>Qty{order && r.max != null ? ` (max ${r.max})` : ''}</label><input type="number" min="1" max={order ? r.max : undefined} className={input} value={r.qty} onChange={e => set(i, 'qty', e.target.value)} /></div>
             <div><label className={label}>Unit {sym}</label><input className={input} value={r.unit_cost} onChange={e => set(i, 'unit_cost', e.target.value)} /></div>
             {!order && <button onClick={() => setRows(p => p.filter((_, x) => x !== i))} className="text-dim hover:text-red-600 pb-2"><Trash2 size={15} /></button>}
@@ -442,9 +443,9 @@ function ReceiveModal({ shipment, warehouses, profile, onClose, onSaved }) {
     <Modal title={`Receive — ${shipment.supplier_name || 'shipment'}${shipment.po_number ? ` (${shipment.po_number})` : ''}`} onClose={onClose} wide>
       <div className="space-y-4">
         <div><label className={label}>Into warehouse</label>
-          <select className={input + ' !w-60'} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
+          <SearchSelect className={input + ' !w-60'} value={warehouseId} onChange={e => setWarehouseId(e.target.value)}>
             {warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select></div>
+          </SearchSelect></div>
         {shipment.lines.map((l, i) => {
           const remaining = l.qty - (l.received_qty || 0);
           if (remaining <= 0) return <div key={l.id} className="text-xs text-emerald-600">✓ {l.product_name} fully received</div>;
@@ -547,14 +548,14 @@ function SupplierModal({ supplier, isOwner, logins = [], onClose, onSaved }) {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div><label className={label}>How we order</label>
-            <select className={input} value={f.order_method} onChange={e => set('order_method', e.target.value)}>
+            <SearchSelect className={input} value={f.order_method} onChange={e => set('order_method', e.target.value)}>
               <option value="email">Email the order to them</option>
               <option value="online">On their website</option>
-            </select></div>
+            </SearchSelect></div>
           <div><label className={label}>UK orders buy in</label>
-            <select className={input} value={f.default_currency} onChange={e => set('default_currency', e.target.value)}>
+            <SearchSelect className={input} value={f.default_currency} onChange={e => set('default_currency', e.target.value)}>
               {CURRENCIES.map(c => <option key={c} value={c}>{c} ({currencySymbol(c)})</option>)}
-            </select></div>
+            </SearchSelect></div>
         </div>
         {Company({ code: 'UK' })}
         {Company({ code: 'US' })}
