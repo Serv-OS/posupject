@@ -5,6 +5,7 @@ import { primaryLead, LEAD_STAGES, LEAD_STAGE_MAP } from '../../lib/leadStages';
 import { ListContainer, RecordCard, CardHead, Chip, ChipRow } from './cardKit.jsx';
 import { useStickyState } from '../../lib/stickyState';
 import { downloadListPdf } from '../../lib/listPdf';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STATUS_COLORS = {
   prospect: 'bg-blue-100 text-blue-700 border border-blue-200',
@@ -193,11 +194,11 @@ export default function LocationList({ profile, onSelect, onNavigate }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div><label className={label}>Location name *</label><input className={input} value={nl.name} onChange={e => setL('name', e.target.value)} autoFocus /></div>
                   <div><label className={label}>Company *</label>
-                    <select className={input} value={nl.company_id} onChange={e => setL('company_id', e.target.value)}>
+                    <SearchSelect className={input} value={nl.company_id} onChange={e => setL('company_id', e.target.value)}>
                       <option value="">Select company…</option>
                       {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                       <option value="__new__">+ Create new company…</option>
-                    </select></div>
+                    </SearchSelect></div>
                   {nl.company_id === '__new__' && <div className="sm:col-span-2"><label className={label}>New company name</label><input className={input} value={nl.new_company} onChange={e => setL('new_company', e.target.value)} /></div>}
                   <div><label className={label}>Address</label><input className={input} value={nl.address} onChange={e => setL('address', e.target.value)} /></div>
                   <div className="grid grid-cols-2 gap-3">
@@ -207,16 +208,16 @@ export default function LocationList({ profile, onSelect, onNavigate }) {
                   <div><label className={label}>Phone</label><input className={input} value={nl.phone} onChange={e => setL('phone', e.target.value)} /></div>
                   <div><label className={label}>Email</label><input className={input} value={nl.email} onChange={e => setL('email', e.target.value)} /></div>
                   <div><label className={label}>Venue type</label>
-                    <select className={input} value={nl.venue_type} onChange={e => setL('venue_type', e.target.value)}>
+                    <SearchSelect className={input} value={nl.venue_type} onChange={e => setL('venue_type', e.target.value)}>
                       <option value="">Select…</option>
                       {['restaurant','bar','cafe','fast_casual','qsr','hotel_fb','nightclub','food_hall','catering','other'].map(v => <option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}
-                    </select></div>
+                    </SearchSelect></div>
                   <div className="grid grid-cols-2 gap-3">
                     <div><label className={label}>Covers</label><input type="number" className={input} value={nl.covers} onChange={e => setL('covers', e.target.value)} /></div>
                     <div><label className={label}>Status</label>
-                      <select className={input} value={nl.status} onChange={e => setL('status', e.target.value)}>
+                      <SearchSelect className={input} value={nl.status} onChange={e => setL('status', e.target.value)}>
                         <option value="prospect">Prospect</option><option value="onboarding">Onboarding</option><option value="live">Live</option><option value="churned">Churned</option>
-                      </select></div>
+                      </SearchSelect></div>
                   </div>
                 </div>
                 <div><label className={label}>Notes</label><textarea className={input + ' resize-none'} rows={2} value={nl.notes} onChange={e => setL('notes', e.target.value)} /></div>
@@ -234,21 +235,21 @@ export default function LocationList({ profile, onSelect, onNavigate }) {
         <input value={search} onChange={e => setFilter('search', e.target.value)}
           placeholder="Search locations..."
           className="px-3 py-1.5 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember w-72" />
-        <select value={statusFilter} onChange={e => setFilter('status', e.target.value)}
+        <SearchSelect value={statusFilter} onChange={e => setFilter('status', e.target.value)}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="all">All statuses</option>
           <option value="prospect">Prospect</option>
           <option value="onboarding">Onboarding</option>
           <option value="live">Live</option>
           <option value="churned">Churned</option>
-        </select>
-        <select value={leadFilter} onChange={e => setFilter('lead', e.target.value)}
+        </SearchSelect>
+        <SearchSelect value={leadFilter} onChange={e => setFilter('lead', e.target.value)}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="all">All leads</option>
           <option value="any">Has a lead</option>
           <option value="none">No lead</option>
           {LEAD_STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </SearchSelect>
       </div>
 
       <ListContainer>

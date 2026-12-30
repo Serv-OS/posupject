@@ -8,6 +8,7 @@ import {
   linesFromInvoice, taxRatesFor, creditTotals, creditableLeft, balanceDue, validateCredit, refundFor,
   lineNet, lineTax, lineCreditLeft, creditIssueDate, REASON_MAX,
 } from '../../lib/creditNotes';
+import SearchSelect from '../SearchSelect.jsx';
 
 const FN = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1`;
 
@@ -276,10 +277,10 @@ export default function CreditNoteModal({ invoice: invoiceProp, invoiceLines: li
                   <label className="min-w-0"><span className="text-[9px] text-muted block mb-0.5">{taxLbl} %</span>
                     {/* Only 0 or what the invoice charged: crediting tax the
                         invoice never charged would hand back tax never paid. */}
-                    <select className={field} disabled={busy} value={String(Number(l.tax_rate) || 0)}
+                    <SearchSelect className={field} disabled={busy} value={String(Number(l.tax_rate) || 0)}
                       onChange={(e) => setLine(l._key, 'tax_rate', Number(e.target.value))}>
                       {rates.map((r) => <option key={r} value={String(r)}>{r}%</option>)}
-                    </select></label>
+                    </SearchSelect></label>
                 </div>
                 <div className="text-right text-xs text-muted">
                   Credit <span className="text-paper font-mono font-semibold">{m(lineNet(p))}</span>

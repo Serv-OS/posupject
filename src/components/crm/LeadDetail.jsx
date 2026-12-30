@@ -12,6 +12,7 @@ import LeadBadge from './LeadBadge.jsx';
 import { LEAD_STAGES, LEAD_STAGE_MAP } from '../../lib/leadStages';
 // Deals carry their own currency (GBP or USD, set from the quote): never a bare £.
 import { fmtMoney0 } from '../../lib/money';
+import SearchSelect from '../SearchSelect.jsx';
 
 // A deal's currency is fixed at creation and every total reads it, so a lead
 // converted for a US customer must not come out as a pound deal. The site
@@ -219,16 +220,16 @@ export default function LeadDetail({ leadId, profile, onClose, onNavigate }) {
               <div className="space-y-3">
                 <div><label className={label}>Name</label><input className={input} value={draft.name || ''} onChange={e => set('name', e.target.value)} /></div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div><label className={label}>Source</label><select className={input} value={draft.source || ''} onChange={e => set('source', e.target.value)}>
-                    <option value="">--</option>{SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}</select></div>
-                  <div><label className={label}>Priority</label><select className={input} value={draft.priority || 'medium'} onChange={e => set('priority', e.target.value)}>
-                    <option value="hot">Hot</option><option value="warm">Warm</option><option value="medium">Medium</option><option value="cold">Cold</option></select></div>
-                  <div><label className={label}>Venue type</label><select className={input} value={draft.venue_type || ''} onChange={e => set('venue_type', e.target.value)}>
-                    <option value="">--</option>{VENUE_TYPES.map(v => <option key={v} value={v}>{v.replace(/_/g, ' ')}</option>)}</select></div>
+                  <div><label className={label}>Source</label><SearchSelect className={input} value={draft.source || ''} onChange={e => set('source', e.target.value)}>
+                    <option value="">--</option>{SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Priority</label><SearchSelect className={input} value={draft.priority || 'medium'} onChange={e => set('priority', e.target.value)}>
+                    <option value="hot">Hot</option><option value="warm">Warm</option><option value="medium">Medium</option><option value="cold">Cold</option></SearchSelect></div>
+                  <div><label className={label}>Venue type</label><SearchSelect className={input} value={draft.venue_type || ''} onChange={e => set('venue_type', e.target.value)}>
+                    <option value="">--</option>{VENUE_TYPES.map(v => <option key={v} value={v}>{v.replace(/_/g, ' ')}</option>)}</SearchSelect></div>
                   <div><label className={label}>Covers</label><input type="number" className={input} value={draft.covers || ''} onChange={e => set('covers', e.target.value)} /></div>
                   <div><label className={label}>Current POS</label><input className={input} value={draft.current_pos || ''} onChange={e => set('current_pos', e.target.value)} /></div>
-                  <div><label className={label}>Owner</label><select className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
-                    <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</select></div>
+                  <div><label className={label}>Owner</label><SearchSelect className={input} value={draft.owner_id || ''} onChange={e => set('owner_id', e.target.value || null)}>
+                    <option value="">Unassigned</option>{members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}</SearchSelect></div>
                   <div><label className={label}>Next action</label><input className={input} value={draft.next_action || ''} onChange={e => set('next_action', e.target.value)} placeholder="e.g. Book demo" /></div>
                   <div><label className={label}>Next action date</label><input type="date" className={input} value={draft.next_action_date || ''} onChange={e => set('next_action_date', e.target.value)} /></div>
                 </div>

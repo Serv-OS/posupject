@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 const CHANNEL_STYLES = {
   any: 'bg-slate-100 text-slate-600 border border-slate-200',
@@ -73,9 +74,9 @@ export default function TemplatesPanel({ profile }) {
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Name</label><input className={input} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Acknowledge" autoFocus /></div>
                 <div><label className={label}>Channel</label>
-                  <select className={input} value={draft.channel} onChange={e => setDraft({ ...draft, channel: e.target.value })}>
+                  <SearchSelect className={input} value={draft.channel} onChange={e => setDraft({ ...draft, channel: e.target.value })}>
                     <option value="any">Any</option><option value="email">Email</option><option value="sms">SMS</option>
-                  </select></div>
+                  </SearchSelect></div>
               </div>
               {draft.channel !== 'sms' && (
                 <div><label className={label}>Subject (email)</label><input className={input} value={draft.subject} onChange={e => setDraft({ ...draft, subject: e.target.value })} placeholder="Email subject line" /></div>

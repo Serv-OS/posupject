@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import { TEAM_LABELS } from './UsersPanel.jsx';
 
 import { getGoogleClientId } from '../lib/googleClientId';
+import SearchSelect from './SearchSelect.jsx';
 const REDIRECT_URI = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/gmail-oauth-callback`;
 const PERSONAL_SCOPES = 'openid email https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/chat.spaces.readonly https://www.googleapis.com/auth/chat.messages https://www.googleapis.com/auth/chat.memberships.readonly https://www.googleapis.com/auth/directory.readonly';
 
@@ -340,7 +341,7 @@ export default function AccountPanel({ profile, onSaved }) {
                   </div>
                   <div>
                     <span className="text-[10px] text-dim block mb-1">Timezone</span>
-                    <select className={input + ' w-56'} value={form.timezone}
+                    <SearchSelect className={input + ' w-56'} value={form.timezone}
                       onChange={e => setForm({ ...form, timezone: e.target.value })}>
                       <option value="">Default (UK)</option>
                       <option value="Europe/London">Europe/London</option>
@@ -348,7 +349,7 @@ export default function AccountPanel({ profile, onSaved }) {
                       <option value="America/Denver">America/Denver</option>
                       <option value="America/Chicago">America/Chicago</option>
                       <option value="America/New_York">America/New_York</option>
-                    </select>
+                    </SearchSelect>
                   </div>
                 </div>
                 <div className="text-[11px] text-dim mt-2">Quiet hours use this timezone.</div>

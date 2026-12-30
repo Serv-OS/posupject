@@ -6,6 +6,7 @@ import { ListContainer, RecordCard, CardHead, Chip, ChipRow, MetaRow, OwnerTag }
 import { useStickyState } from '../../lib/stickyState';
 import { downloadListPdf } from '../../lib/listPdf';
 import { fmtDay } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function CompanyList({ profile, onSelect }) {
   const [companies, setCompanies] = useState([]);
@@ -170,13 +171,13 @@ export default function CompanyList({ profile, onSelect }) {
         <input value={search} onChange={e => setFilter('search', e.target.value)}
           placeholder="Search companies..."
           className="px-3 py-1.5 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember w-72" />
-        <select value={leadFilter} onChange={e => setFilter('leadFilter', e.target.value)}
+        <SearchSelect value={leadFilter} onChange={e => setFilter('leadFilter', e.target.value)}
           className="px-2 py-1.5 bg-card border border-bdr rounded text-sm text-paper focus:outline-none focus:border-ember">
           <option value="all">All companies</option>
           <option value="any">Has a lead</option>
           <option value="none">No lead</option>
           {LEAD_STAGES.map(s => <option key={s.key} value={s.key}>{s.label}</option>)}
-        </select>
+        </SearchSelect>
         <button onClick={exportPdf} disabled={!filtered.length}
           className="ml-auto px-3 py-1.5 text-sm text-muted border border-bdr rounded hover:text-paper transition disabled:opacity-50">
           Export PDF

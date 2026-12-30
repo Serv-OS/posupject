@@ -5,6 +5,7 @@ import { currencyForCountry } from '../../lib/region';
 import { handleClosedWon } from '../../lib/dealHelpers';
 import { fmtDay } from '../../lib/day';
 import { DEAL_STAGES, FIRST_DEAL_STAGE } from '../../lib/dealStages';
+import SearchSelect from '../SearchSelect.jsx';
 
 // The pipeline lives in lib/dealStages, shared with the deal page and reports.
 const STAGES = DEAL_STAGES;
@@ -210,23 +211,23 @@ export default function DealBoard({ profile, onSelectDeal, onNavigate }) {
           <form onSubmit={create} className="flex flex-wrap gap-2 items-center">
             <input className={`${fld} flex-1 min-w-[180px]`} value={newName} onChange={e => setNewName(e.target.value)} placeholder="Deal name" autoFocus />
             <input className={`${fld} w-32`} value={newValue} onChange={e => setNewValue(e.target.value)} placeholder={`Value (${newCurrency})`} type="number" step="0.01" />
-            <select className={`${fld} w-60`} value={newLocation} onChange={e => handleLocationChange(e.target.value)}>
+            <SearchSelect className={`${fld} w-60`} value={newLocation} onChange={e => handleLocationChange(e.target.value)}>
               <option value="">Select location...</option>
               {locations.map(l => {
                 const co = companies.find(c => c.id === l.company_id);
                 return <option key={l.id} value={l.id}>{l.name} ({co?.name || '?'})</option>;
               })}
-            </select>
+            </SearchSelect>
             {newCompany && (
               <span className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600 flex items-center gap-1.5 shrink-0">
                 {'\u{1F3E2}'} {companies.find(c => c.id === newCompany)?.name || ''}
               </span>
             )}
             {!newLocation && (
-              <select className={`${fld} w-48`} value={newCompany} onChange={e => setNewCompany(e.target.value)}>
+              <SearchSelect className={`${fld} w-48`} value={newCompany} onChange={e => setNewCompany(e.target.value)}>
                 <option value="">Or select company...</option>
                 {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SearchSelect>
             )}
             <button type="submit" className="px-4 py-2 bg-ember text-white text-sm font-semibold rounded-xl shrink-0">Create</button>
             <button type="button" onClick={() => { setShowCreate(false); setNewLocation(''); setNewCompany(''); }}

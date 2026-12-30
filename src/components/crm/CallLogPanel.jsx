@@ -5,6 +5,7 @@ import { PhoneCall, PhoneIncoming, PhoneOutgoing, PhoneMissed, Voicemail } from 
 import CallButton from '../CallButton.jsx';
 
 import { callPartyNumber, digits10, contactForCall } from '../../lib/callMatch';
+import SearchSelect from '../SearchSelect.jsx';
 const fmtWhen = (d) => new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtDur = (s) => { const n = Number(s) || 0; return n >= 60 ? `${Math.floor(n / 60)}m ${n % 60}s` : `${n}s`; };
 
@@ -195,10 +196,10 @@ export default function CallLogPanel({ profile, onNavigate }) {
             <div className="flex items-center gap-2 flex-wrap">
               <input className={input + ' flex-1 min-w-44'} placeholder="Search number, contact, agent or notes…"
                 value={search} onChange={e => setSearch(e.target.value)} />
-              <select className={input} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>
+              <SearchSelect className={input} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>
                 <option value="all">All agents</option>
                 {people.map(p => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
-              </select>
+              </SearchSelect>
               <input type="date" className={input} value={dateFrom} onChange={e => setDateFrom(e.target.value)} title="From date" />
               <span className="text-xs text-dim">to</span>
               <input type="date" className={input} value={dateTo} onChange={e => setDateTo(e.target.value)} title="To date" />

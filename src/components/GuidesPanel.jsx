@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { slug, toc, readMinutes, matches, wrapSelection, insertBlock, htmlToMarkdown } from '../lib/guides';
+import SearchSelect from './SearchSelect.jsx';
 
 // User Guides (Peter, 30 Nov 2026): "be able to add info into them rather than
 // an external doc link then the AI could read these and advise! Make this a
@@ -596,26 +597,26 @@ function GuideEditor({ guide, modules, profile, project, guides, onCancel, onSav
             </div>
             <div>
               <label className={label}>Module</label>
-              <select className={input} value={d.feature_id} onChange={e => set('feature_id', e.target.value)}>
+              <SearchSelect className={input} value={d.feature_id} onChange={e => set('feature_id', e.target.value)}>
                 <option value="">No module</option>
                 {modules.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                 <option value="__new">+ New module</option>
-              </select>
+              </SearchSelect>
               {d.feature_id === '__new' && <input className={input + ' mt-2'} value={d.newModule} onChange={e => set('newModule', e.target.value)} placeholder="New module name" autoFocus />}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className={label}>Status</label>
-                <select className={input} value={d.status} onChange={e => set('status', e.target.value)}>
+                <SearchSelect className={input} value={d.status} onChange={e => set('status', e.target.value)}>
                   <option value="draft">Draft</option>
                   <option value="published">Published</option>
-                </select>
+                </SearchSelect>
               </div>
               <div>
                 <label className={label}>Who it is for</label>
-                <select className={input} value={d.audience} onChange={e => set('audience', e.target.value)}>
+                <SearchSelect className={input} value={d.audience} onChange={e => set('audience', e.target.value)}>
                   {Object.entries(AUDIENCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
+                </SearchSelect>
               </div>
             </div>
             <div>

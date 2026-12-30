@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { ChevronLeft, ChevronRight, Users, LayoutGrid, Send, Plus, Trash2, X, Copy } from 'lucide-react';
 import { isoDate, mondayOf, weekDays, DOW_SHORT, fmtRange, shiftHours, timeOffOnDate, isAssignable } from '../../lib/staffing';
 import ClockCard from './ClockCard.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Default times for a brand-new shift (operators can change per shift).
 const DEFAULT_SHIFT = { start: '08:30', finish: '16:30' };
@@ -105,14 +106,14 @@ export default function ScheduleView({ profile }) {
           {hasDraft ? 'Draft' : 'Published'}
         </span>
 
-        <select className={input} value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
+        <SearchSelect className={input} value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
           <option value="all">All departments</option>
           {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-        </select>
-        <select className={input} value={areaFilter} onChange={e => setAreaFilter(e.target.value)}>
+        </SearchSelect>
+        <SearchSelect className={input} value={areaFilter} onChange={e => setAreaFilter(e.target.value)}>
           <option value="all">All areas</option>
           {areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        </SearchSelect>
 
         <div className="flex items-center gap-0.5 bg-card rounded-xl p-0.5 ml-auto">
           <button onClick={() => setMode('staff')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold ${mode === 'staff' ? 'bg-ember text-white' : 'text-muted'}`}><Users size={14} /> By staff</button>
@@ -336,19 +337,19 @@ function ShiftModal({ shift, days, areas, staff, onSave, onDelete, onClose }) {
     <Modal onClose={onClose} title={s.id ? 'Edit shift' : 'Add shift'}>
       <div className="space-y-3">
         <div><label className={label}>Staff member</label>
-          <select className={input} value={s.user_id || ''} onChange={e => set('user_id', e.target.value)}>
+          <SearchSelect className={input} value={s.user_id || ''} onChange={e => set('user_id', e.target.value)}>
             <option value="">Select…</option>
             {assignable.map(p => <option key={p.id} value={p.id}>{p.display_name || p.email}</option>)}
-          </select></div>
+          </SearchSelect></div>
         <div className="grid grid-cols-2 gap-3">
           <div><label className={label}>Start</label><input type="time" className={input} value={s.start_time || ''} onChange={e => set('start_time', e.target.value)} /></div>
           <div><label className={label}>Finish</label><input type="time" className={input} value={s.finish_time || ''} onChange={e => set('finish_time', e.target.value)} /></div>
         </div>
         <div><label className={label}>Area (optional)</label>
-          <select className={input} value={s.area_id || ''} onChange={e => set('area_id', e.target.value)}>
+          <SearchSelect className={input} value={s.area_id || ''} onChange={e => set('area_id', e.target.value)}>
             <option value="">No area</option>
             {areas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select></div>
+          </SearchSelect></div>
         {days && days.length > 0 && (
           <div><label className={label}>Also add on (copy to other days)</label>
             <div className="flex flex-wrap gap-1.5">

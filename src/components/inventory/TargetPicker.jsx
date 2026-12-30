@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { sitesOf } from '../../lib/inventoryOps';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Company and site, chosen together.
 //
@@ -49,15 +50,15 @@ export default function TargetPicker({
     <>
       <div>
         <label className={labelClass} htmlFor={`${id}-company`}>Customer (company)</label>
-        <select id={`${id}-company`} className={inputClass} value={companyId} disabled={disabled}
+        <SearchSelect id={`${id}-company`} className={inputClass} value={companyId} disabled={disabled}
           onChange={e => pickCompany(e.target.value)}>
           <option value="">{freeText ? 'Not in the CRM: type a name below' : 'Pick a company'}</option>
           {(companies || []).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        </SearchSelect>
       </div>
       <div>
         <label className={labelClass} htmlFor={`${id}-site`}>Location (site)</label>
-        <select id={`${id}-site`} className={inputClass} value={locationId} disabled={disabled}
+        <SearchSelect id={`${id}-site`} className={inputClass} value={locationId} disabled={disabled}
           onChange={e => pickSite(e.target.value)}>
           <option value="">{siteHint}</option>
           {ordered.map(key => (
@@ -65,7 +66,7 @@ export default function TargetPicker({
               {groups.get(key).map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
             </optgroup>
           ))}
-        </select>
+        </SearchSelect>
       </div>
     </>
   );

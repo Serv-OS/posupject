@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import LocationModulesCard from './LocationModulesCard.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 const STATUS_STYLES = {
   quoted: 'bg-slate-100 text-slate-600 border border-slate-200',
@@ -164,13 +165,13 @@ export default function ModulesPanel({ profile }) {
       {/* Location x Module matrix */}
       <div className="px-6 py-3 border-b border-bdr flex items-center gap-2">
         <div className={label}>Location enablement</div>
-        <select value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)}
+        <SearchSelect value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)}
           className="ml-auto px-2 py-1 bg-card border border-bdr rounded text-xs text-paper focus:outline-none focus:border-ember">
           <option value="all">All locations</option>
           {locations.map(l => (
             <option key={l.id} value={l.id}>{l.name}</option>
           ))}
-        </select>
+        </SearchSelect>
       </div>
 
       <div className="flex-1 overflow-auto">

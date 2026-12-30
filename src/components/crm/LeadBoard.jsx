@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { currencyForCountry } from '../../lib/region';
 import { useStickyState } from '../../lib/stickyState';
 import { downloadListPdf } from '../../lib/listPdf';
+import SearchSelect from '../SearchSelect.jsx';
 
 // A deal's currency is fixed at creation and every total reads it, so a lead
 // converted for a US customer must not come out as a pound deal. The site
@@ -342,10 +343,10 @@ export default function LeadBoard({ profile, onNavigate, prefill, onPrefillConsu
           <form onSubmit={createLead} className="space-y-3">
             <div className="grid grid-cols-3 gap-3">
               <div><label className={label}>Lead name *</label><input className={input} value={newName} onChange={e => setNewName(e.target.value)} placeholder="e.g. The Ivy - New POS" autoFocus /></div>
-              <div><label className={label}>Source</label><select className={input} value={newSource} onChange={e => setNewSource(e.target.value)}>
-                {SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}</select></div>
-              <div><label className={label}>Priority</label><select className={input} value={newPriority} onChange={e => setNewPriority(e.target.value)}>
-                <option value="hot">Hot</option><option value="warm">Warm</option><option value="medium">Medium</option><option value="cold">Cold</option></select></div>
+              <div><label className={label}>Source</label><SearchSelect className={input} value={newSource} onChange={e => setNewSource(e.target.value)}>
+                {SOURCE_OPTIONS.map(s => <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>)}</SearchSelect></div>
+              <div><label className={label}>Priority</label><SearchSelect className={input} value={newPriority} onChange={e => setNewPriority(e.target.value)}>
+                <option value="hot">Hot</option><option value="warm">Warm</option><option value="medium">Medium</option><option value="cold">Cold</option></SearchSelect></div>
             </div>
 
             {/* Search-and-link: Company */}
@@ -426,8 +427,8 @@ export default function LeadBoard({ profile, onNavigate, prefill, onPrefillConsu
 
             {/* Hospitality qualification */}
             <div className="grid grid-cols-3 gap-3">
-              <div><label className={label}>Venue type</label><select className={input} value={newVenueType} onChange={e => setNewVenueType(e.target.value)}>
-                <option value="">Select...</option>{VENUE_TYPES.map(v => <option key={v} value={v}>{v.replace(/_/g, ' ')}</option>)}</select></div>
+              <div><label className={label}>Venue type</label><SearchSelect className={input} value={newVenueType} onChange={e => setNewVenueType(e.target.value)}>
+                <option value="">Select...</option>{VENUE_TYPES.map(v => <option key={v} value={v}>{v.replace(/_/g, ' ')}</option>)}</SearchSelect></div>
               <div><label className={label}>Covers / day</label><input className={input} type="number" value={newCovers} onChange={e => setNewCovers(e.target.value)} placeholder="Daily covers" /></div>
               <div><label className={label}>Current POS</label><input className={input} value={newCurrentPos} onChange={e => setNewCurrentPos(e.target.value)} placeholder="e.g. Square, Lightspeed" /></div>
             </div>

@@ -8,6 +8,7 @@ import { AssigneePicker,
   Avatar, Check, StatusPill, StatusMenu, LinkChip, SectionLabel, Mono, PageTitle, PrimaryBtn, GhostBtn, SolidChipBtn, Card, SkeletonList, MobileDock, MobileSheet, SheetRow,
   hair, dueLabel, fmtShort, fmtRel, STATUS_ORDER, STATUS_LABEL, initialsOf,
 } from './ui.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Screen 08 — two columns, no edit mode.
 //
@@ -622,10 +623,10 @@ function LinkPicker({ task, companies, locations, deals, tickets, onPick, onClos
   return (
     <div className="space-y-2">
       <div className="flex gap-1 flex-wrap">{['company', 'location', 'deal', 'ticket'].map(t => <button key={t} onClick={() => setType(t)} className="text-[11px] px-2 py-1 rounded-[6px] border" style={type === t ? { background: 'rgb(var(--c-primary) / .12)', borderColor: 'rgb(var(--c-primary) / .3)', color: 'rgb(var(--c-primary-deep))' } : { borderColor: 'var(--ink-line)' }}>{SUBJECT_LABEL[t]}</button>)}</div>
-      <select className="w-full px-2 py-1.5 rounded-[8px] text-[13px] text-paper border" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}
+      <SearchSelect className="w-full px-2 py-1.5 rounded-[8px] text-[13px] text-paper border" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}
         value={task.subject_type === type ? (task.subject_id || '') : ''} onChange={e => e.target.value ? onPick(type, e.target.value) : onPick(null, null)}>
         <option value="">None</option>{rows.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-      </select>
+      </SearchSelect>
       <button onClick={onClose} className="text-[12px] text-dim">Close</button>
     </div>
   );

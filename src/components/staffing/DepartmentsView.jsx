@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Plus, X, Pencil } from 'lucide-react';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function DepartmentsView({ profile }) {
   const [departments, setDepartments] = useState([]);
@@ -130,9 +131,9 @@ function DeptModal({ dept, staff, onClose, onSaved }) {
       <div><label className={label}>Name</label><input className={input} value={f.name} onChange={e => set('name', e.target.value)} autoFocus /></div>
       <ColourField value={f.colour} onChange={v => set('colour', v)} />
       <div><label className={label}>Lead</label>
-        <select className={input} value={f.lead_user_id} onChange={e => set('lead_user_id', e.target.value)}>
+        <SearchSelect className={input} value={f.lead_user_id} onChange={e => set('lead_user_id', e.target.value)}>
           <option value="">No lead</option>{staff.map(s => <option key={s.id} value={s.id}>{s.display_name || s.email}</option>)}
-        </select></div>
+        </SearchSelect></div>
       <div className="flex gap-2"><button onClick={save} className="btn-glass px-5 py-2 rounded-xl text-sm font-semibold">Save</button>
         <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button></div>
     </Frame>

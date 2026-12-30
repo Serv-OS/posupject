@@ -17,6 +17,7 @@ const DEAL_STAGE_LABELS = {
 import { fmtMoney0, sumByCurrency, fmtByCurrency } from '../../lib/money';
 import { oneOffValue, recurringValue, totalValue } from '../../lib/dealValue';
 import { isPastDay, toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // CEO-defined targets (see project_sales_targets memory)
 const MONTHLY_ARR_QUOTA = 48000;   // 48K new ARR per AE per month; a £ target (see formatCurrency)
@@ -831,12 +832,12 @@ export default function ReportingDashboard({ profile, onNavigate }) {
           {tab === 'pipeline' && (
             <>
               <div className="flex items-center gap-2 flex-wrap">
-                <select value={pipeOwner} onChange={e => setPipeOwner(e.target.value)}
+                <SearchSelect value={pipeOwner} onChange={e => setPipeOwner(e.target.value)}
                   className="px-3 py-1.5 text-xs bg-card border border-bdr rounded-xl text-paper">
                   <option value="all">Everyone</option>
                   {members.map(m => <option key={m.id} value={m.id}>{ownerName(m.id)}</option>)}
                   <option value="none">Unassigned</option>
-                </select>
+                </SearchSelect>
                 {[['30', 'Closing in 30 days'], ['90', 'Closing in 90 days'], ['all', 'All open']].map(([k, l]) => (
                   <button key={k} onClick={() => setPipeWindow(k)}
                     className={`px-3 py-1.5 text-xs font-medium rounded-xl transition ${pipeWindow === k ? 'bg-ember text-white' : 'bg-card text-muted hover:text-paper'}`}>{l}</button>

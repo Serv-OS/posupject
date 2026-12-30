@@ -6,6 +6,7 @@ import { fmtMoney, sumByCurrency, fmtByCurrency, taxLabelFor, CURRENCIES } from 
 import { isApprover, STATUS_LABEL, STATUS_BADGE, PAID_BY_SHORT, isCompanyPaid,
   buildApprovePatch, personOf, expenseMatches, sumExpenses } from '../../lib/expenseOps.js';
 import { toDayISO, fmtDay } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 const fmtD = (d) => fmtDay(d, undefined, 'en-GB', '—');
 const fsel = 'px-2 py-1 bg-card border border-bdr rounded-lg text-[11px] text-paper focus:outline-none focus:border-ember';
@@ -406,19 +407,19 @@ export default function ExpensesPanel({ profile, onNavigate }) {
                   {(f.from || f.to) && <button onClick={() => setRange('', '')} className="text-[11px] text-dim hover:text-red-600">Clear dates</button>}
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <select className={fcls(f.person)} value={f.person} onChange={e => setFilter('person', e.target.value)}>
+                  <SearchSelect className={fcls(f.person)} value={f.person} onChange={e => setFilter('person', e.target.value)}>
                     <option value="">Everyone</option>
                     {peopleInView.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
-                  <select className={fcls(f.categoryId)} value={f.categoryId} onChange={e => setFilter('categoryId', e.target.value)}>
+                  </SearchSelect>
+                  <SearchSelect className={fcls(f.categoryId)} value={f.categoryId} onChange={e => setFilter('categoryId', e.target.value)}>
                     <option value="">All categories</option>
                     {cats.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-                  </select>
-                  <select className={fcls(f.paidBy)} value={f.paidBy} onChange={e => setFilter('paidBy', e.target.value)}>
+                  </SearchSelect>
+                  <SearchSelect className={fcls(f.paidBy)} value={f.paidBy} onChange={e => setFilter('paidBy', e.target.value)}>
                     <option value="">Any payer</option>
                     <option value="personal">Personal (reimburse)</option>
                     <option value="company_card">Company card</option>
-                  </select>
+                  </SearchSelect>
                   <span className="ml-auto flex items-center gap-2">
                     <button onClick={exportReport} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-muted hover:text-paper flex items-center gap-1.5"><Download size={13} /> CSV</button>
                     <button onClick={reportPdf} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-card text-muted hover:text-paper flex items-center gap-1.5"><Download size={13} /> PDF</button>
@@ -508,24 +509,24 @@ export default function ExpensesPanel({ profile, onNavigate }) {
                 typed it in: a claim can be raised for someone else and it is the
                 person getting the money who matters before you pay. */}
             <div className="px-5 py-2.5 border-b border-bdr bg-card/40 flex items-center gap-2 flex-wrap">
-              <select className={fcls(f.person)} value={f.person} onChange={e => setFilter('person', e.target.value)}>
+              <SearchSelect className={fcls(f.person)} value={f.person} onChange={e => setFilter('person', e.target.value)}>
                 <option value="">Everyone</option>
                 {peopleInView.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
-              </select>
-              <select className={fcls(f.categoryId)} value={f.categoryId} onChange={e => setFilter('categoryId', e.target.value)}>
+              </SearchSelect>
+              <SearchSelect className={fcls(f.categoryId)} value={f.categoryId} onChange={e => setFilter('categoryId', e.target.value)}>
                 <option value="">All categories</option>
                 {cats.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
-              </select>
-              <select className={fcls(f.paidBy)} value={f.paidBy} onChange={e => setFilter('paidBy', e.target.value)}>
+              </SearchSelect>
+              <SearchSelect className={fcls(f.paidBy)} value={f.paidBy} onChange={e => setFilter('paidBy', e.target.value)}>
                 <option value="">Any payer</option>
                 <option value="personal">Personal (reimburse)</option>
                 <option value="company_card">Company card</option>
-              </select>
-              <select className={fcls(f.type)} value={f.type} onChange={e => setFilter('type', e.target.value)}>
+              </SearchSelect>
+              <SearchSelect className={fcls(f.type)} value={f.type} onChange={e => setFilter('type', e.target.value)}>
                 <option value="">Any type</option>
                 <option value="staff_claim">Receipt</option>
                 <option value="mileage">Mileage</option>
-              </select>
+              </SearchSelect>
               {/* Labelled, because a date input cannot hold placeholder text and
                   Safari draws an EMPTY one with today's date greyed in, which
                   reads as a filter that is already on. */}

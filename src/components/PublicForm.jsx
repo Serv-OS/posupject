@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import SearchSelect from './SearchSelect.jsx';
 
 const FN_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/forms-public`;
 
@@ -137,11 +138,11 @@ export default function PublicForm({ slug }) {
               placeholder={f.placeholder || ''} value={values[f.key] || ''}
               onChange={e => setVal(f.key, e.target.value)} />
           ) : f.type === 'select' ? (
-            <select className={input} required={f.required} value={values[f.key] || ''}
+            <SearchSelect className={input} required={f.required} value={values[f.key] || ''}
               onChange={e => setVal(f.key, e.target.value)}>
               <option value="">{f.placeholder || 'Select…'}</option>
               {(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
+            </SearchSelect>
           ) : (
             <input className={input} type={f.type || 'text'} required={f.required}
               placeholder={f.placeholder || ''} value={values[f.key] || ''}

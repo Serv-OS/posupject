@@ -7,6 +7,7 @@
 // markup can re-theme across four CRM instances from tokens alone.
 
 import { PRIORITY_LABEL } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 
 // ── Colour by person ─────────────────────────────────────────────────────────
 // The spec colours avatars per person (Peter primary, Sarah uv, James amber)
@@ -664,7 +665,7 @@ export function EditSheet({ title, sections, values, onChange, onCancel, onSave,
                     <div key={f.key} className={`px-[15px] py-[11px] ${i < s.fields.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--hair)', background: focus === idx ? 'rgb(var(--c-primary) / .06)' : undefined }}>
                       <div className="text-[11px] text-dim mb-0.5">{f.label}</div>
                       {f.type === 'select' ? (
-                        <select {...common} value={v ?? ''} onChange={e => set(f, e.target.value)}>{(f.options || []).map(([ov, ol]) => <option key={ov} value={ov}>{ol}</option>)}</select>
+                        <SearchSelect {...common} value={v ?? ''} onChange={e => set(f, e.target.value)}>{(f.options || []).map(([ov, ol]) => <option key={ov} value={ov}>{ol}</option>)}</SearchSelect>
                       ) : f.type === 'textarea' ? (
                         <textarea {...common} rows={3} value={v ?? ''} onChange={e => set(f, e.target.value)} className={inputCls + ' resize-none'} />
                       ) : (

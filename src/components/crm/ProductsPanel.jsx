@@ -5,6 +5,7 @@ import { INV_CATEGORIES } from '../../lib/inventoryOps';
 import { supabase } from '../../lib/supabase';
 import { marginFor, bundleParts, partsTotalFor, partsCostFor, bundleBuildable } from '../../lib/catalogue';
 import { fmtMoney, fmtMoney0, currencySymbol, taxLabelFor, defaultTaxRateFor } from '../../lib/money';
+import SearchSelect from '../SearchSelect.jsx';
 
 const CATEGORIES = [
   { key: 'hardware', label: 'Hardware', icon: '\u{1F5A5}\u{FE0F}' },
@@ -236,13 +237,13 @@ export default function ProductsPanel({ profile }) {
         {!loading && products.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search name, SKU or description…" className={input + ' !w-auto flex-1 min-w-[200px] !py-1.5'} />
-            <select value={cat} onChange={e => setCat(e.target.value)} className={input + ' !w-auto !py-1.5'}>
+            <SearchSelect value={cat} onChange={e => setCat(e.target.value)} className={input + ' !w-auto !py-1.5'}>
               <option value="all">All categories</option>
               {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}
-            </select>
-            <select value={show} onChange={e => setShow(e.target.value)} className={input + ' !w-auto !py-1.5'}>
+            </SearchSelect>
+            <SearchSelect value={show} onChange={e => setShow(e.target.value)} className={input + ' !w-auto !py-1.5'}>
               {Object.entries(SHOW).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
-            </select>
+            </SearchSelect>
             {(q || cat !== 'all' || show !== 'all') && <button onClick={() => { setQ(''); setCat('all'); setShow('all'); }} className="text-xs text-ember">Clear</button>}
             <span className="text-[11px] text-dim ml-auto">{shown.length} of {products.length}</span>
           </div>
@@ -333,10 +334,10 @@ export default function ProductsPanel({ profile }) {
                 <div className={section}>Basics</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="col-span-2 sm:col-span-4"><label className={label}>Name</label><input className={input} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} autoFocus /></div>
-                  <div><label className={label}>Category</label><select className={input} value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>
-                    {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
-                  <div><label className={label}>Billing</label><select className={input} value={draft.billing_type} onChange={e => setDraft({ ...draft, billing_type: e.target.value })}>
-                    {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                  <div><label className={label}>Category</label><SearchSelect className={input} value={draft.category} onChange={e => setDraft({ ...draft, category: e.target.value })}>
+                    {CATEGORIES.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</SearchSelect></div>
+                  <div><label className={label}>Billing</label><SearchSelect className={input} value={draft.billing_type} onChange={e => setDraft({ ...draft, billing_type: e.target.value })}>
+                    {Object.entries(BILLING).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</SearchSelect></div>
                   <div><label className={label}>Unit</label><input className={input} value={draft.unit || ''} onChange={e => setDraft({ ...draft, unit: e.target.value })} placeholder="per till…" /></div>
                   <label className="flex items-end gap-2 text-sm text-paper cursor-pointer pb-2"><input type="checkbox" checked={draft.active} onChange={e => setDraft({ ...draft, active: e.target.checked })} className="accent-ember" /> Active</label>
                   <label className="col-span-2 sm:col-span-4 flex items-start gap-2 text-sm text-paper cursor-pointer">
@@ -438,10 +439,10 @@ export default function ProductsPanel({ profile }) {
                               <button onClick={() => setParts(ccy, list.filter((_, j) => j !== i))} className="text-xs text-red-600">Remove</button>
                             </div>
                           ))}
-                          <select className={input + ' text-xs'} value="" onChange={e => { const id = e.target.value; if (id && !list.some(y => y.component_id === id)) setParts(ccy, [...list, { component_id: id, qty: 1 }]); }}>
+                          <SearchSelect className={input + ' text-xs'} value="" onChange={e => { const id = e.target.value; if (id && !list.some(y => y.component_id === id)) setParts(ccy, [...list, { component_id: id, qty: 1 }]); }}>
                             <option value="">+ Add a part…</option>
                             {partChoices.map(p => <option key={p.id} value={p.id} disabled={list.some(y => y.component_id === p.id)}>{p.name}</option>)}
-                          </select>
+                          </SearchSelect>
                           {list.length === 0 && <div className="text-[11px] text-dim italic">No {ccy === 'GBP' ? 'UK' : 'US'} parts yet.</div>}
                           {total !== null && <div className="text-[11px] text-dim">Parts list at {fmtMoney(total, ccy)} (guide; the bundle uses its own price).</div>}
                         </div>
@@ -458,21 +459,21 @@ export default function ProductsPanel({ profile }) {
                 </label>
                 <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div><label className={label}>UK supplier</label>
-                    <select className={input} value={draft.supplier_id || ''} onChange={e => setDraft({ ...draft, supplier_id: e.target.value })}>
+                    <SearchSelect className={input} value={draft.supplier_id || ''} onChange={e => setDraft({ ...draft, supplier_id: e.target.value })}>
                       <option value="">None</option>
                       {suppliers.map(su => <option key={su.id} value={su.id}>{su.name}</option>)}
-                    </select></div>
+                    </SearchSelect></div>
                   <div><label className={label}>US supplier</label>
-                    <select className={input} value={draft.supplier_id_us || ''} onChange={e => setDraft({ ...draft, supplier_id_us: e.target.value })} disabled={!products.some(p => 'supplier_id_us' in p)}>
+                    <SearchSelect className={input} value={draft.supplier_id_us || ''} onChange={e => setDraft({ ...draft, supplier_id_us: e.target.value })} disabled={!products.some(p => 'supplier_id_us' in p)}>
                       <option value="">None</option>
                       {suppliers.map(su => <option key={su.id} value={su.id}>{su.name}</option>)}
-                    </select></div>
+                    </SearchSelect></div>
                   {draft.track_inventory && <>
                     <div><label className={label}>Hardware category</label>
-                      <select className={input} value={draft.inv_category || ''} onChange={e => setDraft({ ...draft, inv_category: e.target.value })}>
+                      <SearchSelect className={input} value={draft.inv_category || ''} onChange={e => setDraft({ ...draft, inv_category: e.target.value })}>
                         <option value="">Select…</option>
                         {INV_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                      </select></div>
+                      </SearchSelect></div>
                     <div><label className={label}>Low stock at</label>
                       <input type="number" min="0" className={input} value={draft.default_threshold ?? ''} onChange={e => setDraft({ ...draft, default_threshold: e.target.value })} placeholder="3" /></div>
                   </>}

@@ -2,6 +2,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 
 import { PRIORITIES, PRIORITY_LABEL } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 // Project templates: design a project once (tasks, sub-tasks, due-date offsets,
 // assignment), then stamp it onto jobs — automatically via the automations
 // engine (076) when an onboarding job is created / typed, or manually from a
@@ -38,16 +39,16 @@ function TaskRow({ row, isChild, isOwner, onEdit, onPatch, onMove, onDelete, onA
           onBlur={e => onPatch(row.id, { title: e.target.value })}
           placeholder={isChild ? 'Sub-task title' : 'Task title'} />
         {!isChild && phases.length > 0 && (
-          <select className={smallInput + ' shrink-0 max-w-[130px]'} value={phases.includes(row.phase) ? row.phase : ''} disabled={!isOwner}
+          <SearchSelect className={smallInput + ' shrink-0 max-w-[130px]'} value={phases.includes(row.phase) ? row.phase : ''} disabled={!isOwner}
             onChange={e => onPatch(row.id, { phase: e.target.value || null })} title="Phase">
             <option value="">No phase</option>
             {phases.map(ph => <option key={ph} value={ph}>{ph}</option>)}
-          </select>
+          </SearchSelect>
         )}
-        <select className={smallInput + ' shrink-0 ' + (PRIORITY_STYLES[row.priority] || '')} value={row.priority} disabled={!isOwner}
+        <SearchSelect className={smallInput + ' shrink-0 ' + (PRIORITY_STYLES[row.priority] || '')} value={row.priority} disabled={!isOwner}
           onChange={e => onPatch(row.id, { priority: e.target.value })} title="Priority">
           {PRIORITIES.map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
-        </select>
+        </SearchSelect>
         <label className="flex items-center gap-1 text-[10px] text-muted shrink-0" title="Due this many days after the job starts">
           +<input type="number" min="0" className={smallInput + ' w-14 text-center'} value={row.due_offset_days ?? 0} disabled={!isOwner}
             onChange={e => onEdit(row.id, { due_offset_days: parseInt(e.target.value || '0', 10) })}

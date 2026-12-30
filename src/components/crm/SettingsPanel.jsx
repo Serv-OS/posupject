@@ -9,6 +9,7 @@ import { clearRegionCache, toE164 } from '../../lib/region';
 
 import { getGoogleClientId } from '../../lib/googleClientId';
 import { priorityLabel } from '../../lib/priority';
+import SearchSelect from '../SearchSelect.jsx';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const REDIRECT_URI = `${SUPABASE_URL}/functions/v1/gmail-oauth-callback`;
 const SCOPES = 'https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/gmail.send';
@@ -324,11 +325,11 @@ export default function SettingsPanel({ profile }) {
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Assign to team</label>
-                      <select disabled={!isOwner} value={settings.assign_team}
+                      <SearchSelect disabled={!isOwner} value={settings.assign_team}
                         onChange={e => saveSettings({ assign_team: e.target.value })}
                         className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember">
                         {TEAM_OPTIONS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
-                      </select>
+                      </SearchSelect>
                       <div className="text-[11px] text-dim mt-1">
                         {agentCounts[settings.assign_team] || 0} {TEAM_LABELS[settings.assign_team] || settings.assign_team} member{(agentCounts[settings.assign_team] || 0) !== 1 ? 's' : ''}
                         {(agentCounts[settings.assign_team] || 0) === 0 && ' — add some in Users'}
@@ -368,7 +369,7 @@ export default function SettingsPanel({ profile }) {
               <div className="p-5 space-y-4">
                 <div>
                   <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Voice (how greetings &amp; voicemail sound)</label>
-                  <select disabled={!isOwner}
+                  <SearchSelect disabled={!isOwner}
                     className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember disabled:opacity-60"
                     value={settings.voice_id || 'Polly.Amy-Neural'}
                     onChange={e => { setSettings(s => ({ ...s, voice_id: e.target.value })); saveSettings({ voice_id: e.target.value }); }}>
@@ -378,7 +379,7 @@ export default function SettingsPanel({ profile }) {
                     <option value="Polly.Joanna-Neural">Joanna — US, female</option>
                     <option value="Polly.Danielle-Neural">Danielle — US, female (natural)</option>
                     <option value="Polly.Matthew-Neural">Matthew — US, male</option>
-                  </select>
+                  </SearchSelect>
                   <div className="text-[11px] text-dim mt-1">Natural neural voices — replaces the old robotic default. Applies to the next call.</div>
                 </div>
                 <div>
@@ -535,11 +536,11 @@ export default function SettingsPanel({ profile }) {
                 </button>
                 <div className={settings.business_hours_enabled ? '' : 'opacity-50 pointer-events-none'}>
                   <label className="text-[11px] font-semibold text-muted block mb-1">Timezone</label>
-                  <select disabled={!isOwner} value={settings.business_timezone || 'UTC'}
+                  <SearchSelect disabled={!isOwner} value={settings.business_timezone || 'UTC'}
                     onChange={e => { setSettings(s => ({ ...s, business_timezone: e.target.value })); saveSettings({ business_timezone: e.target.value }); }}
                     className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember disabled:opacity-60 mb-3">
                     {[...new Set([settings.business_timezone, 'America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Dublin', 'Australia/Sydney', 'UTC'])].filter(Boolean).map(tz => <option key={tz} value={tz}>{tz}</option>)}
-                  </select>
+                  </SearchSelect>
                   <div className="space-y-1.5">
                     {['mon','tue','wed','thu','fri','sat','sun'].map(d => {
                       const bh = settings.business_hours || {};
@@ -649,11 +650,11 @@ export default function SettingsPanel({ profile }) {
                         </button>
                         <div className={`mt-3 ${r.business_hours_enabled ? '' : 'opacity-50 pointer-events-none'}`}>
                           <label className="text-[11px] font-semibold text-muted block mb-1">Timezone</label>
-                          <select value={r.business_timezone || (r.code === 'US' ? 'America/New_York' : 'Europe/London')}
+                          <SearchSelect value={r.business_timezone || (r.code === 'US' ? 'America/New_York' : 'Europe/London')}
                             onChange={e => saveRegion(r.code, { business_timezone: e.target.value })}
                             className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember mb-3">
                             {[...new Set([r.business_timezone, 'America/Los_Angeles', 'America/Denver', 'America/Chicago', 'America/New_York', 'Europe/London', 'Europe/Dublin', 'UTC'])].filter(Boolean).map(tz => <option key={tz} value={tz}>{tz}</option>)}
-                          </select>
+                          </SearchSelect>
                           <div className="space-y-1.5">
                             {['mon','tue','wed','thu','fri','sat','sun'].map(d => {
                               const bh = r.business_hours || {};
@@ -685,7 +686,7 @@ export default function SettingsPanel({ profile }) {
                       <div className="pt-3 border-t border-bdr space-y-2">
                         <div>
                           <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Voice (how greetings &amp; voicemail sound)</label>
-                          <select value={r.voice_id || (r.code === 'US' ? 'Polly.Joanna-Neural' : 'Polly.Amy-Neural')}
+                          <SearchSelect value={r.voice_id || (r.code === 'US' ? 'Polly.Joanna-Neural' : 'Polly.Amy-Neural')}
                             onChange={e => saveRegion(r.code, { voice_id: e.target.value })}
                             className="w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper focus:outline-none focus:border-ember">
                             <option value="Polly.Amy-Neural">Amy — British, female (natural)</option>
@@ -694,7 +695,7 @@ export default function SettingsPanel({ profile }) {
                             <option value="Polly.Joanna-Neural">Joanna — US, female</option>
                             <option value="Polly.Danielle-Neural">Danielle — US, female (natural)</option>
                             <option value="Polly.Matthew-Neural">Matthew — US, male</option>
-                          </select>
+                          </SearchSelect>
                         </div>
                         <div>
                           <label className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block">Greeting (while connecting to an agent)</label>
@@ -1181,13 +1182,13 @@ function DurationInput({ minutes, disabled, onSave }) {
         onChange={e => setVal(e.target.value)}
         onBlur={e => commit(e.target.value, unit)}
         className={cell + ' flex-1'} />
-      <select disabled={disabled} value={unit}
+      <SearchSelect disabled={disabled} value={unit}
         onChange={e => { setUnit(e.target.value); commit(val, e.target.value); }}
         className="px-2 py-1.5 bg-card border border-bdr rounded-lg text-sm text-paper focus:outline-none focus:border-ember shrink-0">
         <option value="minutes">min</option>
         <option value="hours">hrs</option>
         <option value="days">days</option>
-      </select>
+      </SearchSelect>
     </div>
   );
 }

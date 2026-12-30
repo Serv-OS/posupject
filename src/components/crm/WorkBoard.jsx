@@ -9,6 +9,7 @@ import {
   Avatar, AssigneePicker, PeopleMenu, Tag, Pill, MetaLabel, Mono, PageTitle, Segmented, LabelledPill, LensPill, Card, SkeletonList, EmptyState, hair, dueLabel, fmtHM,
 } from './ui.jsx';
 import { MobileSheet, SheetRow, useLongPress } from './ui.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Screens 03 and 07.
 //
@@ -215,10 +216,10 @@ export default function WorkBoard({ profile, onNavigate, initialTab }) {
           <div className="mt-2 flex items-center gap-1.5">
             <LensPill on={lens === 'mine'} onClick={() => setLens('mine')}>Mine</LensPill>
             <LensPill on={lens === 'team'} onClick={() => setLens('team')}>Team</LensPill>
-            <select value={projectFilter} onChange={e => setProjectFilter(e.target.value)} className="flex-1 min-w-0 px-2.5 py-[7px] rounded-full border text-[12px] text-paper" style={{ background: 'var(--panel-bg)', borderColor: 'var(--bdr)' }}>
+            <SearchSelect value={projectFilter} onChange={e => setProjectFilter(e.target.value)} className="flex-1 min-w-0 px-2.5 py-[7px] rounded-full border text-[12px] text-paper" style={{ background: 'var(--panel-bg)', borderColor: 'var(--bdr)' }}>
               <option value="">All projects</option>
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            </SearchSelect>
           </div>
           <div className="mt-2.5 -mx-[4px] flex gap-1.5 overflow-x-auto [scrollbar-width:none] px-[4px]">
             {COLUMNS.map(([k, label]) => {

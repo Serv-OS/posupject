@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { cleanEmailBody, hasQuotedTail } from '../../lib/emailText';
 import { emailHtmlFor, sanitizeEmailHtml } from '../../lib/emailHtml';
+import SearchSelect from '../SearchSelect.jsx';
 
 const TYPE_ICON = { call: '\u{1F4DE}', email: '\u{1F4E7}', sms: '\u{1F4AC}', note: '\u{1F4DD}', meeting: '\u{1F91D}', whatsapp: '\u{1F4F2}' };
 const TYPE_LABEL = { call: 'Call', email: 'Email', sms: 'SMS', note: 'Note', meeting: 'Meeting', whatsapp: 'WhatsApp' };
@@ -200,26 +201,26 @@ export default function ActivityTimeline({ subjectType, subjectId, profile, cont
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={label}>Type</label>
-              <select className={input} value={type} onChange={e => setType(e.target.value)}>
+              <SearchSelect className={input} value={type} onChange={e => setType(e.target.value)}>
                 {Object.entries(TYPE_LABEL).map(([k, v]) => (
                   <option key={k} value={k}>{v}</option>
                 ))}
-              </select>
+              </SearchSelect>
             </div>
             {type === 'meeting' ? (
               <div>
                 <label className={label}>Outcome</label>
-                <select className={input} value={outcome} onChange={e => setOutcome(e.target.value)}>
+                <SearchSelect className={input} value={outcome} onChange={e => setOutcome(e.target.value)}>
                   {MEETING_OUTCOMES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
+                </SearchSelect>
               </div>
             ) : type !== 'note' && (
               <div>
                 <label className={label}>Direction</label>
-                <select className={input} value={direction} onChange={e => setDirection(e.target.value)}>
+                <SearchSelect className={input} value={direction} onChange={e => setDirection(e.target.value)}>
                   <option value="outbound">Outbound</option>
                   <option value="inbound">Inbound</option>
-                </select>
+                </SearchSelect>
               </div>
             )}
           </div>
@@ -289,14 +290,14 @@ export default function ActivityTimeline({ subjectType, subjectId, profile, cont
                   <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase rounded bg-blue-100 text-blue-700">Scheduled</span>
                 )}
                 {isMeeting && (canWrite ? (
-                  <select value={mOutcome || ''} onChange={e => e.target.value && setMeetingOutcome(a, e.target.value)}
+                  <SearchSelect value={mOutcome || ''} onChange={e => e.target.value && setMeetingOutcome(a, e.target.value)}
                     title={mOutcome ? 'Change the outcome' : 'Log the outcome of this meeting'}
                     className={`px-1.5 py-0.5 text-[10px] font-bold uppercase rounded-lg cursor-pointer focus:outline-none border ${
                       mOutcome ? `${OUTCOME_STYLE[mOutcome] || 'bg-slate-200 text-slate-600'} border-transparent`
                                : 'bg-amber-50 border-amber-300 text-amber-800'}`}>
                     {!mOutcome && <option value="">Log outcome…</option>}
                     {MEETING_OUTCOMES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
+                  </SearchSelect>
                 ) : mOutcome && (
                   <span className={`px-1.5 py-0.5 text-[9px] font-bold uppercase rounded ${OUTCOME_STYLE[mOutcome] || 'bg-slate-200 text-slate-600'}`}>
                     {(MEETING_OUTCOMES.find(([k]) => k === mOutcome)?.[1]) || mOutcome}

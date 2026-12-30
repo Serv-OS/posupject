@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Plane, Thermometer, Check, X, Plus } from 'lucide-react';
 import { isoDate, daysBetween, leaveBalance } from '../../lib/staffing';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function TimeOffView({ profile }) {
   const [requests, setRequests] = useState([]);
@@ -84,13 +85,13 @@ export default function TimeOffView({ profile }) {
               <div className="text-sm font-bold text-paper">Log / request time off</div>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div><label className={label}>Staff</label>
-                  <select className={input} value={form.user_id} onChange={e => setForm({ ...form, user_id: e.target.value })}>
+                  <SearchSelect className={input} value={form.user_id} onChange={e => setForm({ ...form, user_id: e.target.value })}>
                     <option value="">Select…</option>{staff.map(s => <option key={s.id} value={s.id}>{s.display_name || s.email}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>Type</label>
-                  <select className={input} value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>
+                  <SearchSelect className={input} value={form.type} onChange={e => setForm({ ...form, type: e.target.value })}>
                     <option value="holiday">Holiday</option><option value="sick">Sick</option>
-                  </select></div>
+                  </SearchSelect></div>
                 <div><label className={label}>From</label><input type="date" className={input} value={form.start_date} onChange={e => setForm({ ...form, start_date: e.target.value })} /></div>
                 <div><label className={label}>To</label><input type="date" className={input} value={form.end_date} onChange={e => setForm({ ...form, end_date: e.target.value })} /></div>
               </div>

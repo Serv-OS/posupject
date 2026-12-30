@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import { supabase } from '../lib/supabase';
 
 import { PRIORITY_LABEL, priorityLabel } from '../lib/priority';
+import SearchSelect from './SearchSelect.jsx';
 export default function ItemDetail({ itemId, profile, onClose }) {
   const [item, setItem]       = useState(null);
   const [buckets, setBuckets] = useState([]);
@@ -287,42 +288,42 @@ function EditForm({ draft, setDraft, buckets, members, features, uploading, setU
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className={label}>Bucket</label>
-          <select className={input} value={draft.bucket_id} onChange={e => set('bucket_id', e.target.value)}>
+          <SearchSelect className={input} value={draft.bucket_id} onChange={e => set('bucket_id', e.target.value)}>
             {buckets.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         <div>
           <label className={label}>Type</label>
-          <select className={input} value={draft.type} onChange={e => set('type', e.target.value)}>
+          <SearchSelect className={input} value={draft.type} onChange={e => set('type', e.target.value)}>
             <option value="feature">Feature</option>
             <option value="bug">Bug</option>
             <option value="task">Task</option>
             <option value="chore">Chore</option>
-          </select>
+          </SearchSelect>
         </div>
         <div>
           <label className={label}>Priority</label>
-          <select className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
+          <SearchSelect className={input} value={draft.priority} onChange={e => set('priority', e.target.value)}>
             <option value="P0">{PRIORITY_LABEL.P0}</option>
             <option value="P1">{PRIORITY_LABEL.P1}</option>
             <option value="P2">{PRIORITY_LABEL.P2}</option>
             <option value="P3">{PRIORITY_LABEL.P3}</option>
-          </select>
+          </SearchSelect>
         </div>
         <div>
           <label className={label}>Assignee</label>
-          <select className={input} value={draft.assignee_id} onChange={e => set('assignee_id', e.target.value)}>
+          <SearchSelect className={input} value={draft.assignee_id} onChange={e => set('assignee_id', e.target.value)}>
             <option value="">Unassigned</option>
             {members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         {features.length > 0 && (
           <div>
             <label className={label}>Module</label>
-            <select className={input} value={draft.feature_id} onChange={e => set('feature_id', e.target.value)}>
+            <SearchSelect className={input} value={draft.feature_id} onChange={e => set('feature_id', e.target.value)}>
               <option value="">No module</option>
               {features.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
+            </SearchSelect>
           </div>
         )}
         <div>

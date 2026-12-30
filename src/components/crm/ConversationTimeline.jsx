@@ -8,6 +8,7 @@ import {
   emailHeadersOf, replyDefaults, recipientsToSend, formatAddresses, isSendShortcut, sendShortcutLabel,
 } from '../../lib/conversation';
 import AddressInput from './AddressInput.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // The support mailbox is always ours, whatever else gmail_connections lists.
 const SUPPORT_MAILBOX = 'support@serv-os.app';
@@ -1127,15 +1128,15 @@ export default function ConversationTimeline({ subjectType, subjectId, profile, 
           {/* Call fields */}
           {channel === 'call' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-2">
-              <select className={input} value={direction} onChange={e => setDirection(e.target.value)}>
+              <SearchSelect className={input} value={direction} onChange={e => setDirection(e.target.value)}>
                 <option value="outbound">Outbound call</option>
                 <option value="inbound">Inbound call</option>
-              </select>
+              </SearchSelect>
               <input className={input} value={callDuration} onChange={e => setCallDuration(e.target.value)}
                 placeholder="Duration (mm:ss)" />
-              <select className={input} value={callOutcome} onChange={e => setCallOutcome(e.target.value)}>
+              <SearchSelect className={input} value={callOutcome} onChange={e => setCallOutcome(e.target.value)}>
                 {CALL_OUTCOMES.map(o => <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>)}
-              </select>
+              </SearchSelect>
             </div>
           )}
 

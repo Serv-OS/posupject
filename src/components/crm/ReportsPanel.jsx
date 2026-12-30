@@ -5,6 +5,7 @@ import { invStatus } from './InvoicesPanel.jsx';
 import { fmtMoney, CURRENCIES } from '../../lib/money';
 import { balanceDue, amountPaid, creditUse } from '../../lib/creditNotes';
 import { toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // ── date helpers ────────────────────────────────────────────────────────────
 const iso = (d) => toDayISO(d);
@@ -240,10 +241,10 @@ export default function ReportsPanel({ profile, onNavigate }) {
             <input type="date" className={input + ' !py-1.5 text-xs'} value={from} onChange={e => setFrom(e.target.value)} />
             <span className="text-dim text-xs">→</span>
             <input type="date" className={input + ' !py-1.5 text-xs'} value={to} onChange={e => setTo(e.target.value)} />
-            <select className={input + ' !py-1.5 text-xs'} value={companyId} onChange={e => setCompanyId(e.target.value)}>
+            <SearchSelect className={input + ' !py-1.5 text-xs'} value={companyId} onChange={e => setCompanyId(e.target.value)}>
               <option value="">All companies</option>
               {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            </SearchSelect>
           </div>
         </div>
       </div>

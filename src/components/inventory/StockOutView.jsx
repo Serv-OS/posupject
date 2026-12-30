@@ -4,6 +4,7 @@ import { PackageMinus, CheckCircle2, XCircle } from 'lucide-react';
 import { parseSerials, stockOut, stageUnits, missingSite, notMoved } from '../../lib/inventoryOps';
 import TargetPicker from './TargetPicker';
 import { bundleParts, bundleScan } from '../../lib/catalogue';
+import SearchSelect from '../SearchSelect.jsx';
 
 const input = "w-full px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper placeholder-dim focus:outline-none focus:border-ember";
 const label = "text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1 block";
@@ -158,10 +159,10 @@ export default function StockOutView({ profile, onNavigate }) {
               <div className="glass-inner rounded-xl p-3 space-y-2">
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="flex-1 min-w-[220px]"><label className={label}>Sending a bundle? (optional)</label>
-                    <select className={input} value={bundleId} onChange={e => setBundleId(e.target.value)}>
+                    <SearchSelect className={input} value={bundleId} onChange={e => setBundleId(e.target.value)}>
                       <option value="">No, single items</option>
                       {bundles.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select></div>
+                    </SearchSelect></div>
                   {regions.length > 1 && (
                     <div className="flex gap-1 bg-card rounded-xl p-0.5">
                       {regions.map(r => <button key={r} onClick={() => setRegion(r)} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${bRegion === r ? 'bg-ember text-white' : 'text-muted'}`}>{r === 'GBP' ? 'UK parts' : 'US parts'}</button>)}

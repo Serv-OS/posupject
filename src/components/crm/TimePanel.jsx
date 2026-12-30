@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { fmtDuration } from '../../lib/timer';
 import { Clock, Trash2, Plus, Users, Building2, MapPin } from 'lucide-react';
+import SearchSelect from '../SearchSelect.jsx';
 
 const SUBJECT_LABEL = { ticket: 'Ticket', task: 'Task', project: 'Project', company: 'Company', location: 'Location', deal: 'Deal', lead: 'Lead', contact: 'Contact', onboarding: 'Onboarding' };
 
@@ -149,10 +150,10 @@ export default function TimePanel({ profile, onNavigate }) {
               <span className="text-dim text-xs">to</span>
               <input type="date" value={range.to} onChange={e => { setPreset('custom'); setRange(r => ({ ...r, to: e.target.value })); }} className={input + ' w-auto'} />
             </div>
-            <select value={staffFilter} onChange={e => setStaffFilter(e.target.value)} className={input + ' w-auto ml-auto'}>
+            <SearchSelect value={staffFilter} onChange={e => setStaffFilter(e.target.value)} className={input + ' w-auto ml-auto'}>
               <option value="all">All staff</option>
               {members.map(m => <option key={m.id} value={m.id}>{m.display_name || m.email}</option>)}
-            </select>
+            </SearchSelect>
           </div>
 
           {/* Add manual entry */}
@@ -165,10 +166,10 @@ export default function TimePanel({ profile, onNavigate }) {
                 <div><div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1">Hours</div>
                   <input className={input} value={form.hours} onChange={e => setForm({ ...form, hours: e.target.value })} placeholder="1.5" /></div>
                 <div className="col-span-2"><div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim mb-1">Customer</div>
-                  <select className={input} value={form.company_id} onChange={e => setForm({ ...form, company_id: e.target.value })}>
+                  <SearchSelect className={input} value={form.company_id} onChange={e => setForm({ ...form, company_id: e.target.value })}>
                     <option value="">No customer</option>
                     {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                  </select></div>
+                  </SearchSelect></div>
               </div>
               <input className={input} value={form.label} onChange={e => setForm({ ...form, label: e.target.value })} placeholder="What did you work on?" />
               <div className="flex gap-2">

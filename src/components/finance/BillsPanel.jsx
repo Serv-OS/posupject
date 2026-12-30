@@ -7,6 +7,7 @@ import { currencyForCountry } from '../../lib/region.js';
 import { advanceRunDate, buildBillFromSchedule, isDue } from '../../lib/recurringBills.js';
 import { canDeleteBill, deleteBill, billLabel } from '../../lib/billOps.js';
 import { fmtDay, isPastDay, toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 const fmtD = (d) => fmtDay(d, undefined, 'en-GB', '—');
 
@@ -110,10 +111,10 @@ export default function BillsPanel({ profile, onNavigate }) {
             <div className="font-display text-[23px] font-extrabold text-paper">Bills</div>
             <Mono className="!tracking-[.18em] uppercase">{toPay.length} open · {fmtByCurrency(outstanding)} due</Mono>
           </div>
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-[9px] rounded-[10px] border text-[13px] font-semibold text-paper" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
+          <SearchSelect value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="px-3 py-[9px] rounded-[10px] border text-[13px] font-semibold text-paper" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
             <option value="all">Filter</option>
             {['draft', 'to_pay', 'partially_paid', 'overdue', 'paid', 'void'].map(x => <option key={x} value={x}>{STATUS_LABEL[x]}</option>)}
-          </select>
+          </SearchSelect>
         </div>
         <div className="flex-1 overflow-y-auto px-[14px] pb-[calc(70px+env(safe-area-inset-bottom))]">
           {loading ? <div className="p-6 text-center text-dim text-sm">Loading…</div> : (
@@ -175,10 +176,10 @@ export default function BillsPanel({ profile, onNavigate }) {
                 <div className="px-5 py-3.5 border-b border-bdr flex items-center gap-2">
                   <h3 className="text-[13px] font-bold text-paper">All bills</h3>
                   <span className="text-xs text-dim font-mono">({filtered.length})</span>
-                  <select className={input + ' ml-auto !py-1.5 text-xs'} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                  <SearchSelect className={input + ' ml-auto !py-1.5 text-xs'} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
                     <option value="all">All statuses</option>
                     {['draft', 'to_pay', 'partially_paid', 'overdue', 'paid', 'void'].map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-                  </select>
+                  </SearchSelect>
                 </div>
                 <div className="divide-y divide-bdr">
                   {loading ? <div className="p-6 text-center text-dim text-sm">Loading…</div>
@@ -334,18 +335,18 @@ function ScheduleModal({ schedule, suppliers, categories, companies, locations, 
         <div className="p-5 space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div><label className={mlabel}>Label</label><input className={minput} value={f.label} onChange={e => set('label', e.target.value)} placeholder="e.g. Office rent" /></div>
-            <div><label className={mlabel}>Supplier</label><select className={minput} value={f.supplier_id} onChange={e => set('supplier_id', e.target.value)}><option value="">—</option>{suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
-            <div><label className={mlabel}>Category</label><select className={minput} value={f.category_id} onChange={e => set('category_id', e.target.value)}><option value="">—</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>
-            <div><label className={mlabel}>Cost context</label><select className={minput} value={f.cost_context} onChange={e => set('cost_context', e.target.value)}><option value="ongoing">Ongoing</option><option value="deal">Deal cost</option></select></div>
-            <div><label className={mlabel}>Customer</label><select className={minput} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); followCustomer(null, e.target.value); }}><option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-            <div><label className={mlabel}>Location</label><select className={minput} value={f.location_id} onChange={e => { set('location_id', e.target.value); followCustomer(e.target.value, f.company_id); }}><option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+            <div><label className={mlabel}>Supplier</label><SearchSelect className={minput} value={f.supplier_id} onChange={e => set('supplier_id', e.target.value)}><option value="">—</option>{suppliers.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</SearchSelect></div>
+            <div><label className={mlabel}>Category</label><SearchSelect className={minput} value={f.category_id} onChange={e => set('category_id', e.target.value)}><option value="">—</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchSelect></div>
+            <div><label className={mlabel}>Cost context</label><SearchSelect className={minput} value={f.cost_context} onChange={e => set('cost_context', e.target.value)}><option value="ongoing">Ongoing</option><option value="deal">Deal cost</option></SearchSelect></div>
+            <div><label className={mlabel}>Customer</label><SearchSelect className={minput} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); followCustomer(null, e.target.value); }}><option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
+            <div><label className={mlabel}>Location</label><SearchSelect className={minput} value={f.location_id} onChange={e => { set('location_id', e.target.value); followCustomer(e.target.value, f.company_id); }}><option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</SearchSelect></div>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            <div><label className={mlabel}>Frequency</label><select className={minput} value={f.frequency} onChange={e => set('frequency', e.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></select></div>
+            <div><label className={mlabel}>Frequency</label><SearchSelect className={minput} value={f.frequency} onChange={e => set('frequency', e.target.value)}><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></SearchSelect></div>
             <div><label className={mlabel}>Day of month</label><input type="number" min="1" max="28" className={minput} value={f.day_of_month} onChange={e => set('day_of_month', e.target.value)} /></div>
             <div><label className={mlabel}>Next run</label><input type="date" className={minput} value={f.next_run} onChange={e => set('next_run', e.target.value)} /></div>
             <div><label className={mlabel}>Due (days)</label><input type="number" className={minput} value={f.due_days} onChange={e => set('due_days', e.target.value)} /></div>
-            <div><label className={mlabel}>Currency</label><select className={minput} value={ccy} onChange={e => changeCurrency(e.target.value)}><option value="GBP">GBP £ (UK, VAT)</option><option value="USD">USD $ (US, sales tax)</option></select></div>
+            <div><label className={mlabel}>Currency</label><SearchSelect className={minput} value={ccy} onChange={e => changeCurrency(e.target.value)}><option value="GBP">GBP £ (UK, VAT)</option><option value="USD">USD $ (US, sales tax)</option></SearchSelect></div>
             <div className="flex items-end"><button type="button" onClick={() => set('active', !f.active)} className="flex items-center gap-2 text-sm text-paper"><span className={`relative w-9 h-5 rounded-full transition ${f.active ? 'bg-emerald-500' : 'bg-slate-300'}`}><span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-all ${f.active ? 'left-[18px]' : 'left-0.5'}`} /></span>Active</button></div>
           </div>
           <div className="glass-inner rounded-xl p-3 space-y-2">

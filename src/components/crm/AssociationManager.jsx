@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import SearchSelect from '../SearchSelect.jsx';
 
 export default function AssociationManager({ subjectType, subjectId, targetType, profile, onNavigate }) {
   const [associations, setAssociations] = useState([]);
@@ -159,9 +160,9 @@ export default function AssociationManager({ subjectType, subjectId, targetType,
                 className="text-xs text-dim hover:text-paper shrink-0">change</button>
             </div>
           )}
-          <select className={input} value={selectedRole} onChange={e => setSelectedRole(e.target.value)}>
+          <SearchSelect className={input} value={selectedRole} onChange={e => setSelectedRole(e.target.value)}>
             {roles.map(r => <option key={r.role} value={r.role}>{r.label}</option>)}
-          </select>
+          </SearchSelect>
           <div className="flex gap-2">
             <button onClick={addAssociation} disabled={!selectedTarget}
               className="px-3 py-1.5 bg-ember text-ink text-xs font-semibold rounded disabled:opacity-50">Link</button>

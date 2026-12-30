@@ -8,6 +8,7 @@ import {
   PrimaryBtn, GhostBtn, Segmented, LabelledPill, FilterPill, Card, DashedAdd, DarkBar, SkeletonList, EmptyState,
   StatusMenu, MobileSheet, SheetRow, STATUS_LABEL, STATUS_ORDER, useLongPress, hair, dueLabel, fmtShort, fmtHM,
 } from './ui.jsx';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Screen 02 — the grouped list.
 //
@@ -282,11 +283,11 @@ export default function TaskList({ profile, onSelect, onNavigate }) {
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addTask(); } if (e.key === 'Escape') { setAdding(false); setAddText(''); } }}
                 placeholder="Add a task — @person !priority fri"
                 className="flex-1 min-w-0 bg-transparent text-[14px] text-paper placeholder-dim focus:outline-none" />
-              <select value={addProject} onChange={e => setAddProject(e.target.value)} title="Project"
+              <SearchSelect value={addProject} onChange={e => setAddProject(e.target.value)} title="Project"
                 className="text-[12px] max-w-[180px] px-1.5 py-1 rounded-[7px] border text-paper" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }}>
                 <option value="">No project</option>
                 {projects.filter(p => p.status === 'active').map(p => <option key={p.id} value={p.id}>{projectCustomer(p)?.site ? `${projectCustomer(p).site} · ${p.name}` : p.name}</option>)}
-              </select>
+              </SearchSelect>
               <input type="date" value={addDue} onChange={e => setAddDue(e.target.value)} title="Due date"
                 className="text-[12px] px-1.5 py-1 rounded-[7px] border text-paper hidden sm:block" style={{ background: 'var(--surface-solid)', borderColor: 'var(--ink-line)' }} />
               <button onClick={addTask} disabled={!addText.trim()} className="text-[13px] font-semibold disabled:opacity-40" style={{ color: 'rgb(var(--c-primary-deep))' }}>Add</button>

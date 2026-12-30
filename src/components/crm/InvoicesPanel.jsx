@@ -10,6 +10,7 @@ import { downloadListPdf } from '../../lib/listPdf';
 import { balanceDue, creditState, amountPaid, creditNoteLabel, creditNoteStatusLabel, creditNoteStatusKind, overpaidNotOnCredit, creditAvailable, creditUse } from '../../lib/creditNotes';
 import ApplyCreditModal from './ApplyCreditModal.jsx';
 import { isPastDay, toDayISO } from '../../lib/day';
+import SearchSelect from '../SearchSelect.jsx';
 
 // Currency-aware and back-compatible: money(v) keeps meaning GBP for every
 // existing caller, money(v, inv.currency) renders the document's own currency.
@@ -537,13 +538,13 @@ export default function InvoicesPanel({ profile, onNavigate }) {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <select className={input + ' !py-1.5 text-xs shrink-0'} value={searchField} onChange={e => setFilter('searchField', e.target.value)}>
+                  <SearchSelect className={input + ' !py-1.5 text-xs shrink-0'} value={searchField} onChange={e => setFilter('searchField', e.target.value)}>
                     <option value="all">All fields</option>
                     <option value="company">Customer</option>
                     <option value="location">Location</option>
                     <option value="number">Invoice #</option>
                     <option value="po">PO number</option>
-                  </select>
+                  </SearchSelect>
                   <input className={input + ' !py-1.5 text-xs flex-1'} value={search} onChange={e => setFilter('search', e.target.value)}
                     placeholder="Search invoices…" />
                   {search && <button onClick={() => setFilter('search', '')} className="text-xs text-dim hover:text-paper px-2 shrink-0">Clear</button>}
@@ -582,11 +583,11 @@ export default function InvoicesPanel({ profile, onNavigate }) {
                   <input className={colCls(cols.min) + ' text-right'} value={cols.min} onChange={e => setCol('min', e.target.value)} placeholder="min" inputMode="decimal" />
                   <input className={colCls(cols.max) + ' text-right'} value={cols.max} onChange={e => setCol('max', e.target.value)} placeholder="max" inputMode="decimal" />
                 </div>
-                <select className={colCls(statusFilter !== 'all')} value={statusFilter} onChange={e => setFilter('statusFilter', e.target.value)}>
+                <SearchSelect className={colCls(statusFilter !== 'all')} value={statusFilter} onChange={e => setFilter('statusFilter', e.target.value)}>
                   <option value="all">All</option><option value="draft">Draft</option>
                   <option value="sent">Sent</option><option value="overdue">Overdue</option><option value="paid">Paid</option>
                   {creditsReady && <option value="credited">Credited</option>}
-                </select>
+                </SearchSelect>
                 <div className="flex justify-center">
                   {colsActive && (
                     <button onClick={() => setFilter('cols', { num: '', company: '', location: '', dueFrom: '', dueTo: '', min: '', max: '' })}
@@ -836,19 +837,19 @@ function ScheduleModal({ schedule, companies, locations, contacts, products = []
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div><label className={label}>Company</label>
-              <select className={input} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); followCustomer(e.target.value, ''); }}>
-                <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+              <SearchSelect className={input} value={f.company_id} onChange={e => { set('company_id', e.target.value); set('location_id', ''); followCustomer(e.target.value, ''); }}>
+                <option value="">—</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</SearchSelect></div>
             <div><label className={label}>Location</label>
-              <select className={input} value={f.location_id} onChange={e => { set('location_id', e.target.value); followCustomer(f.company_id, e.target.value); }}>
-                <option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+              <SearchSelect className={input} value={f.location_id} onChange={e => { set('location_id', e.target.value); followCustomer(f.company_id, e.target.value); }}>
+                <option value="">—</option>{locs.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</SearchSelect></div>
             <div><label className={label}>Contact</label>
-              <select className={input} value={f.contact_id} onChange={e => set('contact_id', e.target.value)}>
-                <option value="">—</option>{contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}</select></div>
+              <SearchSelect className={input} value={f.contact_id} onChange={e => set('contact_id', e.target.value)}>
+                <option value="">—</option>{contacts.map(c => <option key={c.id} value={c.id}>{[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email}</option>)}</SearchSelect></div>
           </div>
           <div className="grid grid-cols-4 gap-3">
             <div><label className={label}>Frequency</label>
-              <select className={input} value={f.frequency} onChange={e => set('frequency', e.target.value)}>
-                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></select></div>
+              <SearchSelect className={input} value={f.frequency} onChange={e => set('frequency', e.target.value)}>
+                <option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="annual">Annual</option></SearchSelect></div>
             <div><label className={label}>Day of month</label><input type="number" min="1" max="28" className={input} value={f.day_of_month} onChange={e => set('day_of_month', e.target.value)} /></div>
             <div><label className={label}>First / next run</label><input type="date" className={input} value={f.next_run} onChange={e => set('next_run', e.target.value)} /></div>
             <div><label className={label}>Due (days)</label><input type="number" className={input} value={f.due_days} onChange={e => set('due_days', e.target.value)} /></div>
@@ -860,7 +861,7 @@ function ScheduleModal({ schedule, companies, locations, contacts, products = []
               <span className={label + ' !mb-0'}>Line items</span>
               <div className="ml-auto flex items-center gap-3">
                 {products.length > 0 && (
-                  <select className={input + ' !w-48 !py-1.5 text-xs'} value=""
+                  <SearchSelect className={input + ' !w-48 !py-1.5 text-xs'} value=""
                     onChange={e => {
                       const p = products.find(x => x.id === e.target.value);
                       if (p) setLines(prev => {
@@ -871,7 +872,7 @@ function ScheduleModal({ schedule, companies, locations, contacts, products = []
                     }}>
                     <option value="">+ From products…</option>
                     {products.filter(isSellable).map(p => <option key={p.id} value={p.id}>{p.name} — {listPrice(p, f.currency)}</option>)}
-                  </select>
+                  </SearchSelect>
                 )}
                 <button onClick={() => setLines(p => [...p, { name: '', description: '', qty: 1, unit_price: 0 }])}
                   className="text-xs text-ember hover:text-ember-deep font-medium">+ Blank line</button>
@@ -898,9 +899,9 @@ function ScheduleModal({ schedule, companies, locations, contacts, products = []
             ))}
             <div className="flex justify-end gap-4 text-sm pt-1">
               <span className="text-muted">
-                <select className={input + ' !w-20 !py-1 inline-block mr-2'} value={f.currency} onChange={e => changeCurrency(e.target.value)}>
+                <SearchSelect className={input + ' !w-20 !py-1 inline-block mr-2'} value={f.currency} onChange={e => changeCurrency(e.target.value)}>
                   <option value="GBP">GBP £</option><option value="USD">USD $</option>
-                </select>
+                </SearchSelect>
                 {taxLabelFor(f.currency)} <input className={input + ' !w-16 !py-1 inline-block text-right ml-1'} value={f.tax_rate} onChange={e => set('tax_rate', e.target.value)} />%</span>
               <span className="font-bold text-paper tabular-nums">Total {money(total, f.currency)}</span>
             </div>
