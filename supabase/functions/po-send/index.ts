@@ -6,9 +6,6 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { jsPDF } from "https://esm.sh/jspdf@4.2.1";
 import autoTable from "https://esm.sh/jspdf-autotable@5.0.8";
-import { invoiceSeller } from "../_shared/region.ts";
-import { getGmailAccessToken, moneyFor, taxLabelFor, dateLocaleFor } from "../_shared/invoiceEmail.ts";
-import { encodeMimeWord } from "../_shared/mime.ts";
 import { supplierFor, poCurrency, paymentLine, greeting, type Region } from "../_shared/poText.ts";
 
 const cors = {
@@ -20,6 +17,64 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const MAILBOX = "support@serv-os.app";
+
+// RFC 2047 header word for non-ASCII text (same rule as _shared/mime.ts).
+const encodeMimeWord = (v: string) => {
+  const str = String(v ?? "").replace(/[\x00-\x1F\x7F]+/g, " ");
+  if (/^[\x00-\x7F]*$/.test(str)) return str;
+  let bin = ""; for (const b of new TextEncoder().encode(str)) bin += String.fromCharCode(b);
+  return `=?UTF-8?B?${btoa(bin)}?=`;
+};
+
+// Small copies of the shared invoice helpers, kept here so this function only
+// ships one shared file (same rules as _shared/invoiceEmail.ts and region.ts).
+const moneyFor = (currency: string) => {
+  const c = currency === "USD" ? "USD" : "GBP";
+  return (n: unknown) => new Intl.NumberFormat(c === "USD" ? "en-US" : "en-GB", { style: "currency", currency: c }).format(Number(n) || 0);
+};
+const taxLabelFor = (c: string) => (c === "USD" ? "Sales tax" : "VAT");
+const dateLocaleFor = (c: string) => (c === "USD" ? "en-US" : "en-GB");
+
+async function getGmailAccessToken(supabase: any): Promise<string> {
+  const { data: conn } = await supabase.from("gmail_connections").select("refresh_token")
+    .eq("is_active", true).order("updated_at", { ascending: false }).limit(1).single();
+  if (!conn?.refresh_token) throw new Error("No support mailbox connected. Connect one in Settings.");
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: Deno.env.get("GMAIL_CLIENT_ID")!, client_secret: Deno.env.get("GMAIL_CLIENT_SECRET")!,
+      refresh_token: conn.refresh_token, grant_type: "refresh_token",
+    }),
+  });
+  const data = await res.json();
+  if (!data.access_token) throw new Error("Failed to get Gmail access token");
+  return data.access_token;
+}
+
+// The buying company: its support_regions row, falling back to the global
+// settings only where the region is unnamed (a named company never borrows the
+// other company's address).
+async function buyerFor(supabase: any, region: Region) {
+  const [{ data: base }, { data: regs }] = await Promise.all([
+    supabase.from("support_settings").select("*").eq("id", 1).maybeSingle(),
+    supabase.from("support_regions").select("*").eq("active", true),
+  ]);
+  const r: any = (regs || []).find((x: any) => x.code === region) || {};
+  const b: any = base || {};
+  const named = String(r.business_name || "").trim();
+  const address = String(r.business_address || "").trim() || (named ? "" : String(b.business_address || "").trim());
+  const co = String(r.company_number || "").trim(), tax = String(r.tax_number || "").trim();
+  const registration = (region === "US"
+    ? [co ? `File no. ${co}` : "", tax ? `EIN ${tax}` : ""]
+    : [co ? `Registered in England and Wales no. ${co}` : "", tax ? `VAT no. ${tax}` : ""]).filter(Boolean).join(" · ");
+  return {
+    name: named || String(b.business_name || "ServOS").trim(),
+    address,
+    email: String(r.business_email || b.business_email || MAILBOX).trim(),
+    registration,
+  };
+}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -53,9 +108,9 @@ serve(async (req) => {
     const fmt = moneyFor(ccy);
     const taxLabel = taxLabelFor(ccy);
     const locale = dateLocaleFor(ccy);
-    const { data: seller } = await invoiceSeller(supabase, region === "US" ? "USD" : "GBP");
-    const buyer = String(seller.business_name || "ServOS").trim();
-    const buyerEmail = String(seller.business_email || MAILBOX).trim();
+    const seller = await buyerFor(supabase, region);
+    const buyer = seller.name;
+    const buyerEmail = seller.email;
     const pay = paymentLine(sup, buyerEmail);
     const lines = [...(o.lines || [])].sort((a: any, b: any) => (a.sort ?? 0) - (b.sort ?? 0));
     const productIds = lines.map((l: any) => l.product_id).filter(Boolean);
@@ -68,7 +123,7 @@ serve(async (req) => {
     };
     const today = new Date().toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });
     const expected = o.expected_by ? new Date(o.expected_by + "T00:00:00").toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" }) : "";
-    const deliverTo = String(o.deliver_to || seller.business_address || "").trim();
+    const deliverTo = String(o.deliver_to || seller.address || "").trim();
     if (!deliverTo) return json({ error: "Add a delivery address to the order first" }, 422);
 
     // ── PDF ──────────────────────────────────────────────────────────────────
@@ -81,7 +136,7 @@ serve(async (req) => {
     let y = 92;
     doc.setFont("helvetica", "bold"); doc.text("From", 40, y); doc.text("To", W / 2, y);
     doc.setFont("helvetica", "normal");
-    const fromLines = [buyer, ...String(seller.business_address || "").split("\n"), buyerEmail, seller.registration || ""].filter((x) => String(x).trim());
+    const fromLines = [buyer, ...seller.address.split("\n"), buyerEmail, seller.registration || ""].filter((x) => String(x).trim());
     const toLines = [o.supplier_name || "", sup.contact, recipient].filter((x) => String(x).trim());
     doc.text(fromLines, 40, y + 13); doc.text(toLines, W / 2, y + 13);
     y += 13 + Math.max(fromLines.length, toLines.length) * 11 + 12;
