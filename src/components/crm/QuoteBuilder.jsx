@@ -189,12 +189,20 @@ export default function QuoteBuilder({ quoteId, profile, onClose, onNavigate }) 
       supabase.from('companies').select('id, parent_company_id').eq('id', companyId).maybeSingle(),
       supabase.from('companies').select('id, name').eq('parent_company_id', companyId).order('name'),
     ]);
+    // Units: the hall's own sites (when it has 2 or more), and the sites of
+    // any unit companies Part of it.
     const ids = (kids || []).map(k => k.id);
-    const { data: sites } = ids.length ? await supabase.from('locations').select('id, name, company_id').in('company_id', ids).order('name') : { data: [] };
-    setUnits((sites || []).map(l => {
-      const co = (kids || []).find(k => k.id === l.company_id)?.name || '';
-      return { id: l.id, label: co && co !== l.name ? `${co} (${l.name})` : (co || l.name), short: co || l.name };
-    }));
+    const [{ data: own }, { data: sites }] = await Promise.all([
+      supabase.from('locations').select('id, name, company_id').eq('company_id', companyId).order('name'),
+      ids.length ? supabase.from('locations').select('id, name, company_id').in('company_id', ids).order('name') : Promise.resolve({ data: [] }),
+    ]);
+    setUnits([
+      ...((own || []).length > 1 ? own.map(l => ({ id: l.id, label: l.name, short: l.name })) : []),
+      ...(sites || []).map(l => {
+        const co = (kids || []).find(k => k.id === l.company_id)?.name || '';
+        return { id: l.id, label: co && co !== l.name ? `${co} (${l.name})` : (co || l.name), short: co || l.name };
+      }),
+    ]);
     if (me?.parent_company_id) {
       const { data: h } = await supabase.from('companies').select('id, name').eq('id', me.parent_company_id).maybeSingle();
       setHall(h || null);

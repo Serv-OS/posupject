@@ -46,8 +46,8 @@ serve(async (req) => {
       const unitIds = [...new Set((items || []).map((it: any) => it.unit_location_id).filter(Boolean))];
       const unitNames = new Map<string, string>();
       if (unitIds.length) {
-        const { data: locs } = await supabase.from("locations").select("id, name, company:companies(name)").in("id", unitIds);
-        for (const l of locs || []) unitNames.set(l.id, (l as any).company?.name || l.name);
+        const { data: locs } = await supabase.from("locations").select("id, name, company_id, company:companies(name)").in("id", unitIds);
+        for (const l of locs || []) unitNames.set(l.id, l.company_id === (quote.bill_to_company_id || quote.company_id) ? l.name : ((l as any).company?.name || l.name));
       }
       const expired = quote.valid_until && new Date(quote.valid_until) < new Date(new Date().toDateString()) && !["won", "paid", "signed"].includes(quote.status);
       const s = settings || {};

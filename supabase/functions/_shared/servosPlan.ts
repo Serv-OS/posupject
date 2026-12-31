@@ -183,7 +183,7 @@ export function billingByVenue(locations: any[], invoices: any[], today: string)
     // A food hall unit is also warned when the hall's bill it is on is
     // overdue (Peter, 31 Dec 2026: every unit), for its own share only, and
     // with no pay link: the hall pays.
-    const hallBill = (i: any) => i?.location_id !== loc.id && Array.isArray(i?.unit_location_ids) && i.unit_location_ids.includes(loc.id) && i.company_id !== loc.company_id;
+    const hallBill = (i: any) => i?.location_id !== loc.id && Array.isArray(i?.unit_location_ids) && i.unit_location_ids.includes(loc.id);
     const overdue = exempt ? [] : (invoices || []).filter((i) =>
       (i?.location_id === loc.id || hallBill(i))
       && UNPAID_STATUSES.includes(String(i.status)) && i.due_date && String(i.due_date).slice(0, 10) < today

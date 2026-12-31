@@ -46,8 +46,10 @@ export async function ensureInvoiceForQuote(supabase: any, q: any): Promise<any 
     const unitIds = [...new Set(lines.map(unitOf).filter(Boolean))];
     const names = new Map<string, string>();
     if (unitIds.length) {
-      const { data: locs } = await supabase.from("locations").select("id, name, company:companies(name)").in("id", unitIds);
-      for (const l of locs || []) names.set(l.id, (l as any).company?.name || l.name);
+      const { data: locs } = await supabase.from("locations").select("id, name, company_id, company:companies(name)").in("id", unitIds);
+      // A unit that is one of the payer's own sites goes by its site name; a
+      // unit company goes by its company name.
+      for (const l of locs || []) names.set(l.id, l.company_id === payer ? l.name : ((l as any).company?.name || l.name));
     }
     // Units in the order they first appear, the hall's own lines last.
     const order = (l: any) => (unitOf(l) ? unitIds.indexOf(unitOf(l)) : 1e6);

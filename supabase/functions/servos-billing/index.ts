@@ -63,7 +63,7 @@ Deno.serve(async (req) => {
       const [{ data: companies }, { data: cards }, { data: invoices }] = await Promise.all([
         db.from("companies").select("id, name").in("id", companyIds),
         db.from("billing_cards").select("id, company_id, location_id, active, brand, last4, expiry_month, expiry_year").in("company_id", companyIds).eq("active", true),
-        db.from("invoices").select("id, invoice_number, company_id, location_id, status, issue_date, due_date, total, amount_paid, amount_credited, amount_allocated, currency, public_token, autopay_status")
+        db.from("invoices").select("id, invoice_number, company_id, location_id, status, issue_date, due_date, total, amount_paid, amount_credited, amount_allocated, currency, public_token, autopay_status, unit_location_ids")
           .in("company_id", companyIds).in("status", VISIBLE_STATUSES).order("issue_date", { ascending: false }).limit(1000),
       ]);
       const currencies = new Map<string, string>();
@@ -82,9 +82,13 @@ Deno.serve(async (req) => {
       for (const [code, loc] of byCode) {
         const co = (companies || []).find((c: any) => c.id === loc.company_id) || null;
         const currency = currencies.get(loc.company_id as string) || "GBP";
-        const v: any = venueBilling(code, loc, co, invoices || [], cards || [], { base: BASE, currency, cardsOn: cardsOn(currency) });
-        // A hall's bill is never also shown as the unit's own (the hall's office site keeps it).
-        const mine = unitHallInvoices((hallInvs || []).filter((i: any) => i.company_id !== loc.company_id), loc.id as string, hallName, VISIBLE_STATUSES, today);
+        // A unit on the hall's bill sees its own part of it (below), never the
+        // whole bill, also when the unit is one of the hall's own sites. A
+        // hall site that is not a unit on that bill (its office) sees it whole.
+        const isUnitOn = (i: any) => Array.isArray(i?.unit_location_ids) && i.unit_location_ids.includes(loc.id);
+        const own = (invoices || []).filter((i: any) => !isUnitOn(i));
+        const v: any = venueBilling(code, loc, co, own, cards || [], { base: BASE, currency, cardsOn: cardsOn(currency) });
+        const mine = unitHallInvoices(hallInvs || [], loc.id as string, hallName, VISIBLE_STATUSES, today);
         if (mine.length) {
           const open = v.invoices.filter((i: any) => i.status !== "paid");
           const paid = v.invoices.filter((i: any) => i.status === "paid");
