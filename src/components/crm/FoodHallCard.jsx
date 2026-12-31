@@ -11,6 +11,10 @@ export default function FoodHallCard({ company, profile, onNavigate, onChanged }
   const [units, setUnits] = useState([]);       // [{ company, sites: [] }]
   const [picking, setPicking] = useState(null); // 'parent' | 'unit' | null
   const [busy, setBusy] = useState(false);
+  // Find a unit by its SITE (Peter, 31 Dec 2026: the CW kitchens were sites
+  // with no company, so a company search found nothing).
+  const [siteQ, setSiteQ] = useState('');
+  const [siteHits, setSiteHits] = useState([]);
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
 
   const load = async () => {
@@ -33,6 +37,51 @@ export default function FoodHallCard({ company, profile, onNavigate, onChanged }
     if (error) { alert('Could not save: ' + error.message); return; }
     setPicking(null);
     if (companyId === company.id) onChanged?.(); else load();
+  };
+
+  useEffect(() => {
+    const q = siteQ.replace(/[,()%*]/g, ' ').trim();
+    if (!q) { setSiteHits([]); return; }
+    const h = setTimeout(async () => {
+      const { data } = await supabase.from('locations').select('id, name, company_id, venue_code, company:companies(id, name, parent_company_id)')
+        .ilike('name', `%${q}%`).order('name').limit(60);
+      const mine = new Set([company.id, ...units.map(u => u.company.id)]);
+      setSiteHits((data || []).filter(l => !mine.has(l.company_id)));
+    }, 200);
+    return () => clearTimeout(h);
+  }, [siteQ, units]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // "CW - Dodo Chicken" -> "Dodo Chicken": the unit company is named after
+  // the kitchen, without the hall's short prefix. Rename it any time.
+  const unitNameFromSite = (n) => { const i = n.indexOf(' - '); return (i > 0 && i <= 20 ? n.slice(i + 3) : n).trim() || n; };
+
+  // Make these sites units of the hall. A site on its own company: that
+  // company joins the hall. A site with no company: a unit company is made
+  // for it, Part of the hall, and the site moves onto it.
+  const addSites = async (sites) => {
+    if (!sites.length) return;
+    if (sites.length > 1 && !confirm(`Add ${sites.length} sites as units of ${company.name}?`)) return;
+    setBusy(true);
+    let failed = 0;
+    for (const l of sites) {
+      if (l.company_id) {
+        const { error } = await supabase.from('companies').update({ parent_company_id: company.id }).eq('id', l.company_id);
+        if (error) failed++;
+        continue;
+      }
+      const { data: co, error } = await supabase.from('companies').insert({
+        name: unitNameFromSite(l.name), parent_company_id: company.id, country: company.country || null,
+        address: company.address || null, city: company.city || null, postcode: company.postcode || null,
+        owner_id: profile.id, created_by: profile.id,
+      }).select('id').single();
+      if (error) { failed++; continue; }
+      const { error: e2 } = await supabase.from('locations').update({ company_id: co.id }).eq('id', l.id);
+      if (e2) failed++;
+    }
+    setBusy(false);
+    if (failed) alert(`${failed} could not be added. Try those again.`);
+    setSiteQ(''); setSiteHits([]);
+    load();
   };
 
   // A brand new unit: its company (Part of this hall) and its site, in one go.
@@ -104,6 +153,27 @@ export default function FoodHallCard({ company, profile, onNavigate, onChanged }
               exclude={new Set([company.id, ...units.map(u => u.company.id)])}
               labelOf={c => c.name} subOf={c => (c.parent_company_id ? 'already part of a food hall' : '')}
               onPick={c => setPartOf(c.id, company.id)} />
+            <div className="text-[10px] font-mono font-bold uppercase tracking-[0.18em] text-dim pt-1">Or find its site</div>
+            <input value={siteQ} onChange={e => setSiteQ(e.target.value)} placeholder="Search sites, for example CW…"
+              className="w-full px-3 py-2 bg-card border border-bdr rounded text-sm text-paper placeholder-dim focus:outline-none focus:border-ember" />
+            {siteHits.length > 1 && (
+              <button onClick={() => addSites(siteHits.filter(l => l.company?.id !== company.id))} disabled={busy} className="w-full btn-glass px-3 py-2 rounded-xl text-xs font-semibold">
+                Add all {siteHits.length} sites as units
+              </button>
+            )}
+            {siteHits.length > 0 && (
+              <div className="max-h-60 overflow-y-auto border border-bdr rounded-lg divide-y divide-bdr">
+                {siteHits.map(l => (
+                  <button key={l.id} type="button" disabled={busy} onClick={() => addSites([l])} className="w-full text-left px-3 py-2 hover:bg-ember/10 transition">
+                    <div className="text-sm text-paper truncate">{l.name}</div>
+                    <div className="text-xs text-dim truncate">
+                      {l.company ? `${l.company.name}${l.company.parent_company_id ? ' · already part of a food hall' : ''}` : `No company yet: adds unit "${unitNameFromSite(l.name)}"`}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+            {siteQ.trim() && siteHits.length === 0 && <div className="text-xs text-dim italic px-1">No sites match.</div>}
             <button onClick={newUnit} disabled={busy} className="w-full text-xs text-ember hover:text-ember-deep font-medium py-1">+ Create a new unit company and its site</button>
           </div>
         )}
