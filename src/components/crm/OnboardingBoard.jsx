@@ -90,7 +90,9 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
   const halls = useMemo(() => {
     const m = new Map();
     for (const o of onboardings) {
-      const h = hallOf(o.company_id);
+      // A unit company groups under its hall; a hall's own site from a food
+      // hall quote groups under the hall itself.
+      const h = hallOf(o.company_id) || (String(o.notes || '').includes('food hall quote #') ? o.company_id : null);
       if (!h) continue;
       if (!m.has(h)) m.set(h, []);
       m.get(h).push(o);
@@ -151,7 +153,7 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
                   return (
                     <button key={o.id} onClick={() => onSelectOnboarding(o.id)} className="px-2 py-0.5 rounded-lg text-[11px] border border-bdr hover:border-ember text-paper flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full" style={{ background: st?.color || '#999' }} />
-                      {companyName(o.company_id) || locationName(o)}<span className="text-dim">· {st?.label || o.stage}</span>
+                      {(o.company_id === g.id ? locationName(o) : companyName(o.company_id)) || locationName(o)}<span className="text-dim">· {st?.label || o.stage}</span>
                     </button>
                   );
                 })}
