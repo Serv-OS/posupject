@@ -346,6 +346,8 @@ export default function InvoiceBuilder({ invoiceId, profile, onClose, onNavigate
           invoice_id: invoiceId, name: l.name.trim(), description: (l.description || '').trim() || null,
           qty: Number(l.qty) || 1, unit_price: Number(l.unit_price) || 0,
           tax_rate: Number(l.tax_rate) || 0, sort: i,
+          // A food hall bill: the unit each line is for stays with the line.
+          unit_location_id: l.unit_location_id || null,
         }))));
       }
     }

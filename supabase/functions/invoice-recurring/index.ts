@@ -22,6 +22,7 @@ import { buildInvoicePdfBytes } from "../_shared/invoicePdf.ts";
 import { adyenConfig, chargeStoredCard } from "../_shared/adyen.ts";
 import { invoiceReference } from "../_shared/adyenWebhook.ts";
 import { cardForInvoice, cardLabel, nextAttemptDate, cardsOn } from "../_shared/billingCards.ts";
+import { groupRun } from "../_shared/hallBilling.ts";
 
 // "Today" in a named timezone. The cron fires at 06:00 UTC, which is still
 // YESTERDAY evening on the US west coast — a USD schedule dated by UTC would
@@ -63,6 +64,17 @@ function advancePastToday(fromIso: string, frequency: string, dayOfMonth: number
   return next;
 }
 
+// A unit can go live (and its lines join the schedule) while this run is
+// billing. Save the schedule's lines as they are NOW, with the first bill
+// marked only on the lines this run billed, so a unit added meanwhile is kept.
+async function freshGroupLines(supabase: any, id: string, saved: any[]): Promise<any[]> {
+  const key = (l: any) => [l?.quote_id || "", l?.unit_location_id || "", l?.name || "", l?.starts_on || ""].join("|");
+  const billed = new Set(saved.filter((l) => l?.billed_once).map(key));
+  const { data } = await supabase.from("recurring_invoices").select("lines").eq("id", id).maybeSingle();
+  const now = Array.isArray(data?.lines) ? data.lines : saved;
+  return now.map((l: any) => (billed.has(key(l)) ? { ...l, billed_once: true } : l));
+}
+
 serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
@@ -94,6 +106,24 @@ serve(async (req) => {
           continue;
         }
         const dueDate = addDaysIso(schedToday, Number(sched.due_days) || 14);
+
+        // A food hall's one schedule: each unit's lines from its own go live,
+        // a part period where it starts or stops (_shared/hallBilling.ts).
+        // The lines saved back remember which have had their first bill.
+        let groupSaved: any[] | null = null;
+        if (sched.is_group) {
+          const run = groupRun(lines, sched.next_run, sched.frequency, sched.day_of_month);
+          lines = run.bill;
+          groupSaved = run.saved;
+          if (!lines.length) {
+            await supabase.from("recurring_invoices").update({
+              next_run: advancePastToday(sched.next_run, sched.frequency, sched.day_of_month, todayIso),
+              last_run_at: new Date().toISOString(), lines: await freshGroupLines(supabase, sched.id, groupSaved),
+            }).eq("id", sched.id);
+            results.push({ schedule: sched.id, skipped: "food hall: no unit billed this period" });
+            continue;
+          }
+        }
 
         // US sales tax is rechecked on every bill (2 Dec 2026): the site's rate
         // today and the state's rule in force on the invoice date, so a law
@@ -144,6 +174,7 @@ serve(async (req) => {
             invoice_id: inv.id, name: l.name || "Item", description: l.description || null,
             qty: Number(l.qty) || 1, unit_price: Number(l.unit_price) || 0,
             tax_rate: Number(l.tax_rate ?? sched.tax_rate) || 0, sort: i,
+            unit_location_id: l.unit_location_id || null,
           })));
         }
 
@@ -157,6 +188,7 @@ serve(async (req) => {
         await supabase.from("recurring_invoices").update({
           next_run: advancePastToday(sched.next_run, sched.frequency, sched.day_of_month, todayIso),
           last_run_at: new Date().toISOString(),
+          ...(groupSaved ? { lines: await freshGroupLines(supabase, sched.id, groupSaved) } : {}),
         }).eq("id", sched.id);
 
         results.push({ schedule: sched.id, invoice: inv.invoice_number, currency, ...(taxNote ? { taxNote } : {}) });

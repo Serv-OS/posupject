@@ -31,6 +31,7 @@
 // so the site unpauses by itself.
 
 import { balanceDue } from "./invoiceEmail.ts";
+import { unitShareOwed } from "./hallBilling.ts";
 
 export type PlanKey = "starter" | "growth" | "scale";
 
@@ -113,6 +114,38 @@ export function venuesFromRecurring(rows: any[], wonQuotes: any[] = []): any[] {
   return out;
 }
 
+/**
+ * Food hall bills name no site: each line names its unit instead. Split a
+ * hall's schedule, and a hall's won quote, into one row per unit with that
+ * unit's venue code, so each unit's plan reaches ServOS like any other
+ * venue's. A schedule line counts once it has started and until it stops.
+ */
+export function splitHallRows(rows: any[], wonQuotes: any[], codeById: Map<string, string>, today: string): { rows: any[]; quotes: any[] } {
+  const byUnit = (lines: any[], keep: (l: any) => boolean) => {
+    const m = new Map<string, any[]>();
+    for (const l of Array.isArray(lines) ? lines : []) {
+      const id = l?.unit_location_id;
+      if (!id || !codeById.get(id) || !keep(l)) continue;
+      if (!m.has(id)) m.set(id, []);
+      m.get(id)!.push(l);
+    }
+    return m;
+  };
+  const outRows: any[] = [];
+  for (const r of rows || []) {
+    if (!r?.is_group) { outRows.push(r); continue; }
+    const live = (l: any) => !!l.starts_on && (!l.ends_on || String(l.ends_on) > today);
+    for (const [id, lines] of byUnit(r.lines, live)) outRows.push({ ...r, lines, location: { venue_code: codeById.get(id) } });
+  }
+  const outQuotes: any[] = [];
+  for (const q of wonQuotes || []) {
+    const units = byUnit(q.lines, () => true);
+    if (!units.size) { outQuotes.push(q); continue; }
+    for (const [id, lines] of units) outQuotes.push({ ...q, lines, location: { venue_code: codeById.get(id) } });
+  }
+  return { rows: outRows, quotes: outQuotes };
+}
+
 // Unpaid statuses a venue can be overdue on: what the Back Office Billing page
 // (servos-billing, _shared/portal.ts) shows as open, never a draft or a void.
 export const UNPAID_STATUSES = ["sent", "viewed", "partially_paid", "overdue"];
@@ -147,17 +180,22 @@ export function billingByVenue(locations: any[], invoices: any[], today: string)
     const code = codeOf(loc?.venue_code);
     if (!code || !loc?.company_id || out.has(code)) continue;
     const exempt = loc.billing_exempt === true;
+    // A food hall unit is also warned when the hall's bill it is on is
+    // overdue (Peter, 31 Dec 2026: every unit), for its own share only, and
+    // with no pay link: the hall pays.
+    const hallBill = (i: any) => i?.location_id !== loc.id && Array.isArray(i?.unit_location_ids) && i.unit_location_ids.includes(loc.id) && i.company_id !== loc.company_id;
     const overdue = exempt ? [] : (invoices || []).filter((i) =>
-      i?.location_id === loc.id
+      (i?.location_id === loc.id || hallBill(i))
       && UNPAID_STATUSES.includes(String(i.status)) && i.due_date && String(i.due_date).slice(0, 10) < today
       && balanceDue(i) > 0)
       .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
     if (!overdue.length) { out.set(code, { overdue_since: null, overdue_amount: 0, billing_exempt: exempt, currency: null, pay_path: null }); continue; }
     const currency = String(overdue[0].currency || "GBP").toUpperCase();
     const same = overdue.filter((i) => String(i.currency || "GBP").toUpperCase() === currency);
-    const pennies = same.reduce((n, i) => n + Math.round(balanceDue(i) * 100), 0);
-    // The oldest overdue invoice's page (the next oldest with a page, if it has none).
-    const pay_path = same.map(payPath).find(Boolean) ?? null;
+    const owedOn = (i: any) => (hallBill(i) ? unitShareOwed(i, loc.id, balanceDue(i)) : balanceDue(i));
+    const pennies = same.reduce((n, i) => n + Math.round(owedOn(i) * 100), 0);
+    // The oldest overdue invoice's page (the next oldest with a page, if it has none). Never a hall's bill.
+    const pay_path = same.filter((i) => !hallBill(i)).map(payPath).find(Boolean) ?? null;
     out.set(code, { overdue_since: String(overdue[0].due_date).slice(0, 10), overdue_amount: pennies / 100, billing_exempt: false, currency, pay_path });
   }
   return out;
@@ -189,7 +227,7 @@ async function readBilling(supabase: any): Promise<Map<string, VenueBilling>> {
   // A page at a time: the API returns at most 1000 rows per read.
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from("invoices")
-      .select("id, company_id, location_id, status, due_date, total, amount_paid, amount_credited, amount_allocated, currency, public_token")
+      .select("id, company_id, location_id, status, due_date, total, amount_paid, amount_credited, amount_allocated, currency, public_token, unit_location_ids, unit_amounts")
       .in("status", UNPAID_STATUSES).lt("due_date", today).order("id", { ascending: true }).range(from, from + 999);
     if (error) throw new Error(`invoices: ${error.message}`);
     invoices.push(...(data || []));
@@ -204,13 +242,17 @@ export async function syncServosPlans(supabase: any): Promise<{ ok: boolean; sen
     const secret = Deno.env.get("CRM_BILLING_SECRET") || "";
     if (!secret) return { ok: false, sent: 0, error: "CRM_BILLING_SECRET not set" };
     const { data, error } = await supabase.from("recurring_invoices")
-      .select("id, active, currency, lines, updated_at, created_at, location:locations(venue_code)").eq("active", true);
+      .select("id, active, is_group, currency, lines, updated_at, created_at, location:locations(venue_code)").eq("active", true);
     if (error) return { ok: false, sent: 0, error: error.message };
     const { data: won, error: qErr } = await supabase.from("quotes")
-      .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, discount, line_total, billing_type)")
+      .select("quote_number, currency, status, updated_at, created_at, location:locations(venue_code), lines:quote_line_items(name, qty, unit_price, discount, line_total, billing_type, unit_location_id)")
       .in("status", ["won", "paid"]);
     if (qErr) return { ok: false, sent: 0, error: qErr.message };
-    const planned = venuesFromRecurring(data || [], won || []);
+    // Food hall units: their lines on the hall's schedule or quote, by venue code.
+    const { data: coded } = await supabase.from("locations").select("id, venue_code").not("venue_code", "is", null);
+    const codeById = new Map<string, string>((coded || []).map((l: any) => [l.id, String(l.venue_code).trim().toUpperCase()]));
+    const split = splitHallRows(data || [], won || [], codeById, new Date().toISOString().slice(0, 10));
+    const planned = venuesFromRecurring(split.rows, split.quotes);
     // Never send an empty "complete" list: ServOS would set every fee to 0.
     if (!planned.length) return { ok: true, sent: 0, results: [] };
     // What each venue owes. A failed read sends the plans without billing, so

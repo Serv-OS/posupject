@@ -42,6 +42,13 @@ serve(async (req) => {
         invoiceSeller(supabase, quote.currency),
       ]);
       if (quote.status === "sent") await supabase.from("quotes").update({ status: "viewed" }).eq("id", quote.id);
+      // Food hall quote: the unit each line is for, by its company's name.
+      const unitIds = [...new Set((items || []).map((it: any) => it.unit_location_id).filter(Boolean))];
+      const unitNames = new Map<string, string>();
+      if (unitIds.length) {
+        const { data: locs } = await supabase.from("locations").select("id, name, company:companies(name)").in("id", unitIds);
+        for (const l of locs || []) unitNames.set(l.id, (l as any).company?.name || l.name);
+      }
       const expired = quote.valid_until && new Date(quote.valid_until) < new Date(new Date().toDateString()) && !["won", "paid", "signed"].includes(quote.status);
       const s = settings || {};
       return json({
@@ -79,7 +86,7 @@ serve(async (req) => {
         // price typed on it in the builder is our own yearly margin estimate,
         // so its figures never leave the server (customerLines in
         // src/lib/quoteLines.js drops the same fields on the page).
-        items: (items || []).map((it) => it.category === "payments"
+        items: (items || []).map((it: any) => ({ ...it, unit_name: it.unit_location_id ? unitNames.get(it.unit_location_id) || null : null })).map((it) => it.category === "payments"
           ? { ...it, qty: null, unit_price: null, discount: null, line_total: null }
           : it),
       });

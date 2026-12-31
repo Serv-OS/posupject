@@ -13,6 +13,8 @@ import WorkBoard from '../components/crm/WorkBoard.jsx';
 import BillsPanel from '../components/finance/BillsPanel.jsx';
 import BankFeedPanel from '../components/finance/BankFeedPanel.jsx';
 import QuoteBuilder from '../components/crm/QuoteBuilder.jsx';
+import CompanyDetail from '../components/crm/CompanyDetail.jsx';
+import OnboardingBoard from '../components/crm/OnboardingBoard.jsx';
 import MobileInbox from '../components/crm/MobileInbox.jsx';
 import CallLogPanel from '../components/crm/CallLogPanel.jsx';
 import LeadDetail from '../components/crm/LeadDetail.jsx';
@@ -439,6 +441,9 @@ function App() {
   if (v === 'packcard' || v === 'packcard-editor') return <PackCardView key={v} role={v === 'packcard' ? 'owner' : 'editor'} />;
   // #onboarding / #onboarding-new: the onboarding page, pack completed (o2) or just sent (o3).
   if (v === 'onboarding' || v === 'onboarding-new') return <div className="work" style={{ height: '100vh', background: 'var(--scene-bg)' }}><OnboardingDetail key={v} onboardingId={v === 'onboarding' ? 'o2' : 'o3'} profile={P} onClose={nav} onNavigate={nav} /></div>;
+  // #hall: a food hall company (Lightspeed POS UK in the stub) with its units; #obboard: the onboarding board.
+  if (v === 'hall') return <div className="work" style={{ height: '100vh', background: 'var(--scene-bg)' }}><CompanyDetail companyId="c2" profile={P} onClose={nav} onNavigate={nav} /></div>;
+  if (v === 'obboard') return <div className="work" style={{ height: '100vh', background: 'var(--scene-bg)' }}><OnboardingBoard profile={P} onSelectOnboarding={nav} onNavigate={nav} /></div>;
   if (v === 'creditnote') return <CreditNoteView />;
   if (v === 'invoice-credits' || v === 'invoice-paid') return <InvoiceView id={v === 'invoice-paid' ? 'inv1046' : 'inv1045'} />;
   if (v === 'allocate') return <AllocateView />;

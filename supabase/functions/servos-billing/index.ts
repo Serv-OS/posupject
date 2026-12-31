@@ -14,6 +14,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { cardsOn } from "../_shared/billingCards.ts";
+import { unitHallInvoices } from "../_shared/hallBilling.ts";
 import { VISIBLE_STATUSES } from "../_shared/portal.ts";
 import {
   codesFrom, normalizeVenueCode, secretOk, matchCodes, venueBilling, changeScope, absolute,
@@ -67,11 +68,30 @@ Deno.serve(async (req) => {
       ]);
       const currencies = new Map<string, string>();
       for (const id of companyIds) currencies.set(id, await currencyOf(id));
+      // Food hall units: the hall's bills they are on, their own part only,
+      // marked paid by the hall (31 Dec 2026).
+      const locIds = [...byCode.values()].map((l) => l.id as string);
+      const { data: hallInvs } = await db.from("invoices")
+        .select("id, invoice_number, company_id, status, issue_date, due_date, total, amount_paid, amount_credited, amount_allocated, currency, unit_location_ids, unit_amounts")
+        .overlaps("unit_location_ids", locIds).in("status", VISIBLE_STATUSES).order("issue_date", { ascending: false }).limit(1000);
+      const hallIds = [...new Set((hallInvs || []).map((i: any) => i.company_id).filter(Boolean))];
+      const { data: halls } = hallIds.length ? await db.from("companies").select("id, name").in("id", hallIds) : { data: [] };
+      const hallName = (id: string) => (halls || []).find((h: any) => h.id === id)?.name || "";
+      const today = new Date().toISOString().slice(0, 10);
       const venues = [];
       for (const [code, loc] of byCode) {
         const co = (companies || []).find((c: any) => c.id === loc.company_id) || null;
         const currency = currencies.get(loc.company_id as string) || "GBP";
-        venues.push(venueBilling(code, loc, co, invoices || [], cards || [], { base: BASE, currency, cardsOn: cardsOn(currency) }));
+        const v: any = venueBilling(code, loc, co, invoices || [], cards || [], { base: BASE, currency, cardsOn: cardsOn(currency) });
+        // A hall's bill is never also shown as the unit's own (the hall's office site keeps it).
+        const mine = unitHallInvoices((hallInvs || []).filter((i: any) => i.company_id !== loc.company_id), loc.id as string, hallName, VISIBLE_STATUSES, today);
+        if (mine.length) {
+          const open = v.invoices.filter((i: any) => i.status !== "paid");
+          const paid = v.invoices.filter((i: any) => i.status === "paid");
+          v.invoices = [...open, ...mine.filter((i) => i.status !== "paid"), ...[...paid, ...mine.filter((i) => i.status === "paid")]
+            .sort((a: any, b: any) => String(b.issue_date || "").localeCompare(String(a.issue_date || "")))];
+        }
+        venues.push(v);
       }
       return json({ venues });
     }

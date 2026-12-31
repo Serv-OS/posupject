@@ -13,6 +13,7 @@ import HardwareCard from './HardwareCard.jsx';
 import InvoicesCard from './InvoicesCard.jsx';
 import BillingCardsCard from './BillingCardsCard.jsx';
 import EntityPicker from './EntityPicker.jsx';
+import FoodHallCard from './FoodHallCard.jsx';
 import { primaryLead } from '../../lib/leadStages';
 
 import { priorityLabel } from '../../lib/priority';
@@ -269,6 +270,8 @@ export default function CompanyDetail({ companyId, profile, onClose, onNavigate,
                   </div>
                 ) : <Empty>No locations yet</Empty>}
               </Card>
+
+              <FoodHallCard company={company} profile={profile} onNavigate={onNavigate} onChanged={load} />
             </div>
 
             {/* MIDDLE COLUMN: Activity + Contacts */}
