@@ -7,7 +7,7 @@ const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.to
 const ts = (n, h = 0) => { const x = new Date(); x.setDate(x.getDate() + n); x.setHours(x.getHours() - h); return x.toISOString(); };
 const ME = 'u-peter';
 export const MEMBERS = [{ id: 'u-peter', display_name: 'Peter', email: 'peter@posup.co.uk', role: 'owner' }, { id: 'u-sarah', display_name: 'Sarah', email: 'sarah@posup.co.uk', role: 'editor' }, { id: 'u-james', display_name: 'James', email: 'james@posup.co.uk', role: 'editor' }];
-const COMPANIES = [{ id: 'c1', name: 'Coffee Boy — Barnsley', country: 'GB' }, { id: 'c2', name: 'Lightspeed POS UK Ltd', country: 'GB' }, { id: 'c3', name: 'Mozz Pizza', country: null }, { id: 'c4', name: 'Container Coffee Shops LTD', country: 'GB' }, { id: 'c5', name: 'Coffee Boy Retail', country: 'GB' }, { id: 'c6', name: 'TDNZ COFFEE LTD', country: 'GB' }];
+const COMPANIES = [{ id: 'c1', name: 'Coffee Boy — Barnsley', country: 'GB' }, { id: 'c2', name: 'Lightspeed POS UK Ltd', country: 'GB' }, { id: 'c3', name: 'Mozz Pizza', country: null }, { id: 'c4', name: 'Container Coffee Shops LTD', country: 'GB' }, { id: 'c5', name: 'Coffee Boy Retail', country: 'GB', parent_company_id: 'c2' }, { id: 'c6', name: 'TDNZ COFFEE LTD', country: 'GB', parent_company_id: 'c2' }];
 const LOCATIONS = [{ id: 'l1', name: 'Verde — Macclesfield', company_id: 'c2', status: 'live', phone: '01625 442 118', email: 'verde@example.com', address: '14 Mill Street', city: 'Macclesfield', postcode: 'SK11 6NN', venue_type: 'restaurant', covers: 80, go_live_date: '2026-03-14', owner_id: ME, created_at: ts(-200) }, { id: 'l2', name: 'Mozz — Provo', company_id: 'c3', status: 'live', country: 'US', venue_type: 'restaurant', covers: 60, owner_id: ME, created_at: ts(-30) }, { id: 'l3', name: 'Coffee Boy - Barnsley Train Station', company_id: 'c6', status: 'prospect', country: 'GB', venue_type: 'cafe', owner_id: ME, created_at: ts(-60) }, { id: 'l4', name: 'Coffee Boy - Leeds', company_id: 'c5', status: 'prospect', country: 'GB', city: 'Leeds', venue_type: 'cafe', owner_id: ME, created_at: ts(-60) }];
 const LEADS = [{ id: 'lead1', name: 'Cafe Brigante - Leeds Center', stage: 'deal', deal_id: 'd1', source: 'website', priority: 'medium', venue_type: 'cafe', current_pos: 'Lightspeed', owner_id: ME, company_id: 'c1', location_id: 'l1', created_at: ts(-90) }];
 const DEALS = [
@@ -47,7 +47,7 @@ const WORK = [
 const TICKETS = [
   { id: 'k1', ticket_number: 1042, customer_email: 'dan@verde.example', channel: 'email', contact_id: 'ct1', subject: 'Card machine offline', priority: 'P1', stage: 'in_progress', location_id: 'l1', company_id: 'c2', sla_due_at: new Date(Date.now() - 40 * 60e3).toISOString(), first_response_due_at: new Date(Date.now() - 40 * 60e3).toISOString(), created_at: ts(0, 3) },
 ];
-const ONBOARDINGS = [{ id: 'o2', name: 'LS FFA Onboarding', stage: 'quote_sent', location_id: 'l1', company_id: 'c2', created_at: ts(-4) }];
+const ONBOARDINGS = [{ id: 'o2', name: 'LS FFA Onboarding', stage: 'quote_sent', location_id: 'l1', company_id: 'c2', created_at: ts(-4) }, { id: 'o5', stage: 'live', location_id: 'l3', company_id: 'c6', went_live_at: ts(-1), created_at: ts(-9) }, { id: 'o6', stage: 'staff_training', location_id: 'l4', company_id: 'c5', created_at: ts(-9) }];
 const CONTACTS = [{ id: 'ct1', first_name: 'Dan', last_name: 'Marsh', job_title: 'General manager', phone: '07700 900123', email: 'dan@verde.example' }];
 const ASSOC = [{ from_type: 'location', from_id: 'l1', to_type: 'contact', to_id: 'ct1' }];
 const NOTIFS = [

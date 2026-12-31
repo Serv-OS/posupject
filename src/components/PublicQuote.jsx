@@ -179,6 +179,21 @@ export default function PublicQuote({ token }) {
     return <>{money(it.line_total, cur)}{it.billing_type === 'monthly' ? '/mo' : it.billing_type === 'annual' ? '/yr' : ''}</>;
   };
 
+  // Food hall quote: what each unit costs, one off and per month (ex tax).
+  const units = (() => {
+    if (!items.some(it => it.unit_name)) return [];
+    const m = new Map();
+    for (const it of items) {
+      if (isPay(it)) continue;
+      const k = it.unit_name || '';
+      const r = m.get(k) || { name: k, oneOff: 0, monthly: 0, annual: 0 };
+      const v = Number(it.line_total) || 0;
+      if (it.billing_type === 'one_off') r.oneOff += v; else if (it.billing_type === 'monthly') r.monthly += v; else if (it.billing_type === 'annual') r.annual += v;
+      m.set(k, r);
+    }
+    return [...m.values()].sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1));
+  })();
+
   return wrap(
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
       {/* Header */}
@@ -245,6 +260,7 @@ export default function PublicQuote({ token }) {
                 {g.items.map(it => (
                   <tr key={it.id} className="border-b border-slate-100 align-top">
                     <td className="py-2.5 pr-2">
+                      {it.unit_name && <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">For {it.unit_name}</div>}
                       <div className="font-medium text-slate-800">{it.name}</div>
                       {it.description && <div className="text-xs text-slate-500 mt-0.5 whitespace-pre-line">{it.description}</div>}
                       {/* Card processing has no billing schedule of its own (its
@@ -262,6 +278,19 @@ export default function PublicQuote({ token }) {
             ))}
           </tbody>
         </table>
+        {units.length > 0 && (
+          <div className="mt-4 rounded-xl border border-slate-200 p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">By unit (ex {tax})</div>
+            {units.map(u => (
+              <div key={u.name || 'all'} className="flex items-baseline gap-3 text-sm py-0.5">
+                <span className="flex-1 text-slate-700">{u.name || 'All units'}</span>
+                <span className="font-mono text-slate-800">{money(u.oneOff, cur)}</span>
+                <span className="font-mono text-slate-500 w-28 text-right">{u.monthly ? `${money(u.monthly, cur)}/mo` : u.annual ? `${money(u.annual, cur)}/yr` : ''}</span>
+              </div>
+            ))}
+            <div className="text-xs text-slate-500 mt-1">One signature covers every unit. You get one bill. Each unit's software starts on the day that unit goes live.</div>
+          </div>
+        )}
       </div>
 
       {/* Totals */}

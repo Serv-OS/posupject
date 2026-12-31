@@ -38,7 +38,7 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
   const load = async () => {
     const [o, c, m, l, d, a] = await Promise.all([
       supabase.from('onboardings').select('*').order('created_at'),
-      supabase.from('companies').select('id, name').order('name'),
+      supabase.from('companies').select('id, name, parent_company_id').order('name'),
       supabase.from('profiles').select('id, email, display_name'),
       supabase.from('locations').select('id, name, company_id'),
       supabase.from('deals').select('id, name'),
@@ -84,6 +84,23 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
   }, [onboardings, search, companies, locations, members]);
 
   const companyName = (id) => companies.find(c => c.id === id)?.name || '';
+  // Food halls (31 Dec 2026): each unit is its own company, Part of the hall,
+  // with its own onboarding. The group card shows every unit's stage at once.
+  const hallOf = (companyId) => companies.find(c => c.id === companyId)?.parent_company_id || null;
+  const halls = useMemo(() => {
+    const m = new Map();
+    for (const o of onboardings) {
+      const h = hallOf(o.company_id);
+      if (!h) continue;
+      if (!m.has(h)) m.set(h, []);
+      m.get(h).push(o);
+    }
+    const done = (o) => o.stage === 'live' || o.stage === 'handover_to_support';
+    return [...m.entries()]
+      .map(([id, list]) => ({ id, name: companyName(id), list, live: list.filter(done).length }))
+      .filter(g => g.live < g.list.length || g.list.some(o => Date.now() - new Date(o.went_live_at || o.updated_at || 0).getTime() < 14 * 86400000))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [onboardings, companies]); // eslint-disable-line react-hooks/exhaustive-deps
   const ownerName = (id) => {
     const m = members.find(u => u.id === id);
     return m ? (m.display_name || m.email.split('@')[0]) : '';
@@ -120,6 +137,30 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
           className="ml-auto w-full sm:w-72 px-3 py-2 bg-card border border-bdr rounded-xl text-sm text-paper placeholder-dim focus:outline-none focus:border-ember" />
       </div>
 
+      {halls.length > 0 && (
+        <div className="px-4 pt-3 flex gap-2 overflow-x-auto">
+          {halls.map(g => (
+            <div key={g.id} className="glass-card rounded-2xl px-3 py-2 shrink-0 min-w-[260px]">
+              <div className="flex items-baseline gap-2">
+                <button onClick={() => onNavigate?.('company', g.id)} className="text-sm font-bold text-paper hover:text-ember">{g.name || 'Food hall'}</button>
+                <span className="text-[11px] text-muted">{g.live} of {g.list.length} live</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {g.list.map(o => {
+                  const st = STAGES.find(x => x.key === o.stage);
+                  return (
+                    <button key={o.id} onClick={() => onSelectOnboarding(o.id)} className="px-2 py-0.5 rounded-lg text-[11px] border border-bdr hover:border-ember text-paper flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full" style={{ background: st?.color || '#999' }} />
+                      {companyName(o.company_id) || locationName(o)}<span className="text-dim">· {st?.label || o.stage}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="flex-1 overflow-x-auto overflow-y-hidden">
         <div className="h-full flex gap-2 px-4 py-3 min-w-max">
           {STAGES.map(stage => (
@@ -134,6 +175,7 @@ export default function OnboardingBoard({ profile, onSelectOnboarding, onNavigat
                 {(byStage[stage.key] || []).map(o => {
                   const rows = [
                     ['Company', companyName(o.company_id)],
+                    ['Food hall', hallOf(o.company_id) ? companyName(hallOf(o.company_id)) : ''],
                     ['Location', locationName(o)],
                     ['Deal', dealName(o.deal_id)],
                     ['Call', fmtDT(o.kickoff_at)],
