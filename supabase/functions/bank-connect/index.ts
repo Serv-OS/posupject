@@ -21,6 +21,7 @@ import { readSheet, headerIndex, corsJson } from "../_shared/gsheets.ts";
 import { authUrl, exchangeCode, listAccounts, monzoGet, monzoPost, needsApproval } from "../_shared/monzo.ts";
 import { accessToken, saveTokens, syncMonzoAccount, syncMonzoBalance } from "../_shared/monzoSync.ts";
 import { companyCardExpense } from "../_shared/bankBook.ts";
+import { autoBook, bookInvoice } from "../_shared/autoBook.ts";
 import { aiMatch } from "../_shared/bankMatchAi.ts";
 import { listCashAccounts, listCardAccounts, syncBrexAccount, syncBrexBalances } from "../_shared/brex.ts";
 
@@ -204,9 +205,10 @@ serve(async (req) => {
     if (action === "ai_match") {
       // Ask again: these lines, or every unmatched line.
       if (!body.txn_ids?.length) await admin.from("bank_transactions").update({ ai_checked_at: null }).eq("reconciled", false);
+      const booked = body.txn_ids?.length ? 0 : await autoBook(admin);
       const r = await aiMatch(admin, { txnIds: body.txn_ids, limit: 60 });
       if (r.error) return corsJson({ error: r.error }, 502);
-      return corsJson(r);
+      return corsJson({ ...r, booked });
     }
 
     if (action === "company_card") {
@@ -233,15 +235,9 @@ serve(async (req) => {
       const { data: inv } = await admin.from("invoices").select("*").eq("id", String(body.invoice_id || "")).maybeSingle();
       if (!inv) return corsJson({ error: "Invoice not found." }, 404);
       if ((inv.currency || "GBP") !== (txn.currency || "GBP")) return corsJson({ error: "The payment and the invoice are in different currencies." }, 400);
-      // The bank line's own key is the payment reference, so the same line can
-      // never be booked twice.
-      const { data: res, error } = await admin.rpc("record_invoice_payment", {
-        p_invoice_id: inv.id, p_amount: Number(txn.amount), p_session_id: `bank:${txn.dedup_key}`,
-      });
-      if (error) throw new Error(error.message);
-      if (!res?.recorded && res?.reason !== "repeat") return corsJson({ error: res?.reason === "already_paid" ? "That invoice is already paid." : "Could not record the payment.", result: res }, 409);
-      await admin.from("bank_transactions").update({ reconciled: true, matched_type: "invoice", matched_id: inv.id }).eq("id", txn.id);
-      return corsJson({ ok: true, result: res });
+      const r = await bookInvoice(admin, txn, inv, { by: "person", id: user.id });
+      if (!r.ok) return corsJson({ error: r.reason === "already_linked" ? "Another bank line is already matched to that invoice." : r.reason === "already_paid" ? "That invoice is already paid." : "Could not record the payment.", result: r.result }, 409);
+      return corsJson({ ok: true, result: r.result || { invoice_number: inv.invoice_number } });
     }
 
     // ── Google Sheets (older route) ────────────────────────────────────────

@@ -15,6 +15,7 @@ import { readSheet, headerIndex, mapSheetRow, corsJson } from "../_shared/gsheet
 import { brexToken, syncBrexAccount, syncBrexBalances } from "../_shared/brex.ts";
 import { accessToken, syncMonzoAccount, syncMonzoBalance } from "../_shared/monzoSync.ts";
 import { applyAutoRules } from "../_shared/bankBook.ts";
+import { autoBook } from "../_shared/autoBook.ts";
 import { aiMatch } from "../_shared/bankMatchAi.ts";
 
 serve(async (req) => {
@@ -95,12 +96,13 @@ serve(async (req) => {
       await admin.from("bank_connections").update({ last_synced_at: new Date().toISOString() }).eq("id", a.connection_id);
       results.push({ account: a.gc_account_id, imported: rows.length });
     }
-    // After new lines arrive: rules that book by themselves, then the AI
-    // looks at anything still unmatched that it has not seen.
-    let auto = 0, ai: any = null;
+    // After new lines arrive: exact matches to an invoice or bill are booked,
+    // then the "always do this" rules, then the AI looks at what is left.
+    let auto = 0, matched = 0, ai: any = null;
+    try { matched = await autoBook(admin); } catch (e) { matched = -1; console.error("auto book", (e as Error).message); }
     try { auto = await applyAutoRules(admin); } catch (e) { auto = -1; console.error("auto rules", (e as Error).message); }
     try { ai = await aiMatch(admin, { limit: 40 }); } catch (e) { ai = { error: (e as Error).message }; }
-    return corsJson({ synced: results.length, results, auto_booked: auto, ai });
+    return corsJson({ synced: results.length, results, auto_booked: Math.max(auto, 0) + Math.max(matched, 0), ai });
   } catch (e) {
     return corsJson({ error: (e as Error).message }, 500);
   }

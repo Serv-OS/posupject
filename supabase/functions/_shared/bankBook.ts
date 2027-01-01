@@ -11,6 +11,8 @@
 // the receipt step is for. The expense then goes through the normal
 // submit and approve flow.
 
+import { AUTO_LIMIT, neverAuto } from "./autoBook.ts";
+
 type Obj = Record<string, any>;
 const r2 = (n: unknown) => Math.round(Number(n || 0) * 100) / 100;
 
@@ -22,7 +24,7 @@ export function normalizePayee(s: unknown): string {
 
 const gbp = (n: number) => `£${Math.abs(n).toFixed(2)}`;
 
-export async function companyCardExpense(admin: any, txn: Obj, personId: string, categoryId: string | null, actorId: string | null): Promise<string> {
+export async function companyCardExpense(admin: any, txn: Obj, personId: string, categoryId: string | null, actorId: string | null, how: { by: string; why?: string } = { by: "person" }): Promise<string> {
   if (Number(txn.amount) >= 0) throw new Error("Only money going out can be card spend.");
   if (txn.reconciled) throw new Error("That line is already booked.");
   const gross = r2(Math.abs(Number(txn.amount)));
@@ -38,6 +40,7 @@ export async function companyCardExpense(admin: any, txn: Obj, personId: string,
   if (error) throw new Error(`expense: ${error.message}`);
   await admin.from("bank_transactions").update({
     reconciled: true, matched_type: "expense", matched_id: exp.id, assigned_to: personId, category_id: categoryId,
+    made_doc: true, booked_by: how.by, booked_by_id: how.by === "person" ? actorId : null, booked_at: new Date().toISOString(), booked_why: how.why || null,
   }).eq("id", txn.id);
   await admin.from("notifications").insert({
     recipient_id: personId, actor_id: actorId, type: "assignment",
@@ -48,7 +51,7 @@ export async function companyCardExpense(admin: any, txn: Obj, personId: string,
   return exp.id;
 }
 
-export async function paidBillFromLine(admin: any, txn: Obj, fields: { supplier_id?: string | null; category_id?: string | null; cost_context?: string }, actorId: string | null): Promise<string> {
+export async function paidBillFromLine(admin: any, txn: Obj, fields: { supplier_id?: string | null; category_id?: string | null; cost_context?: string }, actorId: string | null, how: { by: string; why?: string } = { by: "person" }): Promise<string> {
   if (Number(txn.amount) >= 0) throw new Error("Only money going out can be a bill.");
   const gross = r2(Math.abs(Number(txn.amount)));
   const what = txn.payee || txn.description || "Bank payment";
@@ -64,24 +67,35 @@ export async function paidBillFromLine(admin: any, txn: Obj, fields: { supplier_
     bill_id: bill.id, name: what, description: txn.description && txn.description !== what ? txn.description : null,
     qty: 1, unit_price: gross, tax_rate: 0, category_id: fields.category_id || null, line_total: gross, sort: 0,
   });
-  await admin.from("bank_transactions").update({ reconciled: true, matched_type: "bill", matched_id: bill.id, category_id: fields.category_id || null }).eq("id", txn.id);
+  await admin.from("bank_transactions").update({ reconciled: true, matched_type: "bill", matched_id: bill.id, category_id: fields.category_id || null,
+    made_doc: true, booked_by: how.by, booked_by_id: how.by === "person" ? actorId : null, booked_at: new Date().toISOString(), booked_why: how.why || null }).eq("id", txn.id);
   return bill.id;
 }
 
-/** Rules set to "do it automatically": a payee that always becomes a bill, or
- *  card spend that always goes to the same person (fuel to Duncan). */
+/** Rules set to "do it automatically": a payee that always becomes a bill, card
+ *  spend that always goes to the same person (fuel to Duncan), or a payee that
+ *  always means the same thing (a transfer to our own pot). Lines of 1,000 or
+ *  more, Amazon, and lines a person has undone always wait for a person. */
 export async function applyAutoRules(admin: any): Promise<number> {
   const { data: rules } = await admin.from("bank_match_rules").select("*").eq("auto", true);
   if (!rules?.length) return 0;
-  const { data: txns } = await admin.from("bank_transactions").select("*").eq("reconciled", false).lt("amount", 0).limit(500);
+  const { data: txns } = await admin.from("bank_transactions").select("*").eq("reconciled", false).eq("auto_off", false).limit(500);
   let done = 0;
   for (const t of txns || []) {
+    if (neverAuto(t) || Math.abs(Number(t.amount)) >= AUTO_LIMIT) continue;
     const payee = normalizePayee(t.payee || t.description);
     const rule = rules.find((r: Obj) => { const p = normalizePayee(r.payee_pattern); return p && payee.includes(p); });
     if (!rule) continue;
+    const how = { by: "rule", why: `You said always do this for ${rule.payee_pattern}` };
     try {
-      if (rule.create_as === "expense" && rule.assign_to) await companyCardExpense(admin, t, rule.assign_to, rule.category_id, rule.created_by);
-      else if (rule.create_as === "bill") await paidBillFromLine(admin, t, rule, rule.created_by);
+      if (rule.create_as === "account" && rule.ledger_account_id) {
+        const { error } = await admin.from("bank_transactions").update({
+          reconciled: true, matched_type: "account", ledger_account_id: rule.ledger_account_id, booked_by: "rule", booked_at: new Date().toISOString(), booked_why: how.why,
+        }).eq("id", t.id);
+        if (error) throw new Error(error.message);
+      } else if (Number(t.amount) >= 0) continue;
+      else if (rule.create_as === "expense" && rule.assign_to) await companyCardExpense(admin, t, rule.assign_to, rule.category_id, rule.created_by, how);
+      else if (rule.create_as === "bill") await paidBillFromLine(admin, t, rule, rule.created_by, how);
       else continue;
       done++;
     } catch { /* leave the line for a person */ }

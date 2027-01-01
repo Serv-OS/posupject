@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import Sidebar from './Sidebar.jsx';
+import Sidebar, { needOk } from './Sidebar.jsx';
 import MobileInbox from './crm/MobileInbox.jsx';
 import { OfflineBanner } from './crm/ui.jsx';
 import { useIsMobile } from '../lib/useMedia';
@@ -27,6 +27,9 @@ import BillsPanel from './finance/BillsPanel.jsx';
 import BillBuilder from './finance/BillBuilder.jsx';
 import WhatIOwePanel from './finance/WhatIOwePanel.jsx';
 import LedgerPanel from './finance/LedgerPanel.jsx';
+import MoneyHome from './money/MoneyHome.jsx';
+import PosupAccount from './money/PosupAccount.jsx';
+import MoneyTabs from './money/MoneyTabs.jsx';
 import CategoriesPanel from './finance/CategoriesPanel.jsx';
 import RatesPanel from './finance/RatesPanel.jsx';
 import ExpensesPanel from './finance/ExpensesPanel.jsx';
@@ -94,7 +97,7 @@ import QuoteBuilder from './crm/QuoteBuilder.jsx';
 import { Sun, Moon, Sparkles } from 'lucide-react';
 
 // Views laid out to the Projects & Tasks spec at every width; opts them out of the old mobile CSS hacks.
-const WORK_VIEWS = new Set(['today', 'tasks', 'task_detail', 'projects', 'project_detail', 'work', 'work_board', 'work_timeline', 'work_calendar', 'people', 'project_templates']);
+const WORK_VIEWS = new Set(['today', 'tasks', 'task_detail', 'projects', 'project_detail', 'work', 'work_board', 'work_timeline', 'work_calendar', 'people', 'project_templates', 'money_home', 'posup_account']);
 
 // The URL reflects the current view so refresh, the browser back button and
 // "open in new tab" all land on the right page. Scheme: #<view> for a
@@ -289,6 +292,9 @@ export default function Shell({ session }) {
     return { type: 'overview' };
   })();
 
+  // The tabs above the Money screens that share a menu item.
+  const money = (screen) => <MoneyTabs view={view} onGo={setView} allow={(need) => needOk(profile, need)}>{screen}</MoneyTabs>;
+
   const renderMain = () => {
     switch (view) {
       case 'work':
@@ -407,28 +413,32 @@ export default function Shell({ session }) {
         return <InvoicesPanel profile={profile} onNavigate={navigateTo} />;
       case 'invoice_detail':
         return <InvoiceBuilder invoiceId={detailId} profile={profile} onClose={() => setView('invoices')} onNavigate={navigateTo} />;
+      case 'money_home':
+        return <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
+      case 'posup_account':
+        return needOk(profile, 'bank') ? <PosupAccount onNavigate={navigateTo} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
       case 'bills':
-        return <BillsPanel profile={profile} onNavigate={navigateTo} />;
+        return money(<BillsPanel profile={profile} onNavigate={navigateTo} />);
       case 'bill_detail':
         return <BillBuilder billId={detailId} profile={profile} onClose={() => setView('bills')} onNavigate={navigateTo} />;
       case 'ledger':
-        return <LedgerPanel profile={profile} onNavigate={navigateTo} />;
+        return money(<LedgerPanel profile={profile} onNavigate={navigateTo} />);
       case 'what_i_owe':
-        return <WhatIOwePanel profile={profile} onNavigate={navigateTo} />;
+        return money(<WhatIOwePanel profile={profile} onNavigate={navigateTo} />);
       case 'finance_categories':
-        return <CategoriesPanel profile={profile} />;
+        return money(<CategoriesPanel profile={profile} />);
       case 'finance_rates':
-        return <RatesPanel profile={profile} />;
+        return money(<RatesPanel profile={profile} />);
       case 'expenses':
-        return <ExpensesPanel profile={profile} onNavigate={navigateTo} />;
+        return money(<ExpensesPanel profile={profile} onNavigate={navigateTo} />);
       case 'expense_detail':
         return <ExpenseBuilder expenseId={detailId} profile={profile} onClose={() => setView('expenses')} onNavigate={navigateTo} />;
       case 'finance_vat':
-        return <VatReturnPanel profile={profile} />;
+        return money(<VatReturnPanel profile={profile} />);
       case 'bank_feed':
         return <BankFeedPanel profile={profile} onNavigate={navigateTo} />;
       case 'finance_reports':
-        return <ReportsPanel profile={profile} onNavigate={navigateTo} />;
+        return money(<ReportsPanel profile={profile} onNavigate={navigateTo} />);
       case 'bookings':
         return <BookingsPanel profile={profile} />;
       case 'schedule':

@@ -217,7 +217,7 @@ export default function ExpenseBuilder({ expenseId, profile, onClose, onNavigate
               <Check label={`Valid ${taxLbl} invoice / receipt held`} checked={!!exp.has_vat_invoice} onChange={v => editable && set('has_vat_invoice', v)} />
               <Check label={`Input ${taxLbl} reclaimable`} checked={!!exp.vat_reclaimable} onChange={v => editable && set('vat_reclaimable', v)} />
               <div><label className={label}>Reclaim amount (blank = full {taxLbl})</label><input type="number" className={input} disabled={!editable} value={exp.vat_reclaim_amount ?? ''} onChange={e => set('vat_reclaim_amount', e.target.value)} /></div>
-              {!exp.has_vat_invoice && exp.vat_reclaimable && <div className="text-[11px] text-amber-600">⚠ Not yet reclaimable — tick "Valid {taxLbl} invoice / receipt held" once you have it.</div>}
+              {!exp.has_vat_invoice && exp.vat_reclaimable && <div className="text-[11px] text-amber-600">⚠ Not yet reclaimable — check "Valid {taxLbl} invoice / receipt held" once you have it.</div>}
             </div>
 
             <AttachmentsCard subjectType="expense" subjectId={expenseId} profile={profile} />

@@ -7,23 +7,29 @@ import { dayKey } from '../../lib/taskGrouping.js';
 import {
   OWNERS, OWNER_LABEL, KINDS, KIND_LABEL, billsFor, statementTotals, owedBack, moneyList, accountLabel,
 } from '../../lib/paidFrom.js';
+import { signed } from '../../lib/moneyHome.js';
+import { canSeeBank } from './BankFeedPanel.jsx';
+import { CompanyPick, useCompany } from '../money/shared.jsx';
 import { TYPE_ORDER, TYPE_LABEL, trialBalance, journalBalanced, paidFromAccountRow } from '../../lib/ledger.js';
 
-/* The books: accounts with balances, Paid from statements to tick off,
- * journals, and the trial balance. Bills post here by themselves (SQL 152);
- * only manual journals are typed on this page. Owners and editors only. */
+/* The books: accounts with balances, Paid from statements to check off,
+ * journals, and the trial balance. Sales, bills, expenses and every bank
+ * line post here by themselves (SQL 152, 153); only manual journals are typed
+ * on this page. Same rule as the bank feed for who can see it. */
 
 const TABS = [['accounts', 'Accounts'], ['paid_from', 'Paid from'], ['journals', 'Journals'], ['trial', 'Trial balance']];
 const thisMonth = () => dayKey(new Date()).slice(0, 7);
 
 export default function LedgerPanel({ profile, onNavigate }) {
-  const [tab, setTab] = useState('paid_from');
+  const [tab, setTab] = useState('accounts');
+  const [co, setCo] = useCompany();
   const [accounts, setAccounts] = useState([]);
   const [balances, setBalances] = useState([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [editAcct, setEditAcct] = useState(null);
-  const canWrite = profile.role === 'owner' || profile.role === 'editor';
+  const canWrite = canSeeBank(profile);
+  const shownBalances = useMemo(() => balances.filter(b => co === 'all' || b.company === co), [balances, co]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -36,7 +42,7 @@ export default function LedgerPanel({ profile, onNavigate }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  if (!canWrite) return <div className="p-10 text-center text-dim text-sm">The books are for owners and editors.</div>;
+  if (!canWrite) return <div className="p-10 text-center text-dim text-sm">The books are private. Ask the owner to switch on bank feed access for you in Users.</div>;
 
   return (
     <div className="h-full flex flex-col">
@@ -44,11 +50,12 @@ export default function LedgerPanel({ profile, onNavigate }) {
         <div className="flex items-center gap-2.5">
           <BookOpen size={20} className="text-ember" />
           <div>
-            <div className="text-xl font-bold text-paper">Books</div>
-            <div className="text-xs text-muted">Every bill and payment posts here by itself</div>
+            <div className="text-xl font-bold text-paper">The books</div>
+            <div className="text-xs text-muted">Every sale, bill and bank line posts here by itself</div>
           </div>
         </div>
         <div className="flex items-center gap-1 flex-wrap">
+          <CompanyPick value={co} onChange={setCo} />
           {TABS.map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)}
               className={`px-3.5 py-2 rounded-xl text-sm font-semibold ${tab === k ? 'btn-glass' : 'text-muted hover:text-paper'}`}>{l}</button>
@@ -58,10 +65,10 @@ export default function LedgerPanel({ profile, onNavigate }) {
       {err && <div className="mx-6 mt-4 p-3 rounded-xl bg-red-50 text-red-700 text-sm">{err}</div>}
       <div className="flex-1 overflow-y-auto p-6">
         {loading ? <div className="text-center text-dim text-sm">Loading…</div>
-          : tab === 'accounts' ? <AccountsTab accounts={accounts} balances={balances} onEdit={setEditAcct} />
+          : tab === 'accounts' ? <AccountsTab accounts={accounts} balances={shownBalances} onEdit={setEditAcct} />
           : tab === 'paid_from' ? <PaidFromTab accounts={accounts} profile={profile} onNavigate={onNavigate} onAddAccount={() => setEditAcct({ is_paid_from: true })} onChanged={load} />
-          : tab === 'journals' ? <JournalsTab accounts={accounts} profile={profile} onChanged={load} />
-          : <TrialTab accounts={accounts} balances={balances} />}
+          : tab === 'journals' ? <JournalsTab accounts={accounts} profile={profile} co={co} onChanged={load} />
+          : <TrialTab accounts={accounts} balances={shownBalances} />}
       </div>
       {editAcct && <AccountModal acct={editAcct} accounts={accounts} onClose={() => setEditAcct(null)} onSaved={() => { setEditAcct(null); load(); }} />}
     </div>
@@ -76,11 +83,11 @@ const head = "px-5 py-2.5 border-b border-bdr text-[10px] font-mono font-bold up
 function AccountsTab({ accounts, balances, onEdit }) {
   const bal = useMemo(() => {
     const m = {};
-    for (const b of balances) (m[b.account_id] ||= {})[b.currency] = Number(b.balance) || 0;
+    for (const b of balances) { const x = (m[b.account_id] ||= {}); x[b.currency] = Math.round(((x[b.currency] || 0) + (Number(b.balance) || 0)) * 100) / 100; }
     return m;
   }, [balances]);
   // Show balances the way people read them: money owed shows as a positive number.
-  const shown = (a, cur, v) => fmtMoney(a.type === 'asset' || a.type === 'expense' ? v : -v, cur);
+  const shown = (a, cur, v) => signed(a.type === 'asset' || a.type === 'expense' ? v : -v, cur);
   return (
     <div className="max-w-4xl mx-auto space-y-4">
       <div className="flex justify-end">
@@ -136,7 +143,7 @@ function AccountModal({ acct, accounts, onClose, onSaved }) {
   const del = async () => {
     if (!confirm(`Delete ${a.name}? Only an account with nothing posted to it can be deleted.`)) return;
     const { error } = await supabase.from('ledger_accounts').delete().eq('id', a.id);
-    if (error) { alert(error.message.includes('foreign key') ? 'It has entries posted to it, so it stays. Untick Active to hide it.' : error.message); return; }
+    if (error) { alert(error.message.includes('foreign key') ? 'It has entries posted to it, so it stays. Switch off Active to hide it.' : error.message); return; }
     onSaved();
   };
   return (
@@ -185,7 +192,7 @@ function AccountModal({ acct, accounts, onClose, onSaved }) {
   );
 }
 
-// ── Paid from: tick bills off each statement ─────────────────────────────────
+// ── Paid from: check bills off each statement ─────────────────────────────────
 function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged }) {
   const sources = accounts.filter(a => a.is_paid_from && a.active);
   const [bills, setBills] = useState([]);
@@ -238,7 +245,7 @@ function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged })
               <button key={a.id} onClick={() => setSel(a.id)}
                 className={`w-full text-left px-5 py-2.5 border-b border-bdr/60 flex items-center gap-2 ${sel === a.id ? 'bg-card' : 'hover:bg-card/50'}`}>
                 <span className="text-sm text-paper flex-1 min-w-0 truncate">{accountLabel(a)}</span>
-                {open > 0 && <span className="text-[10px] font-mono text-amber-700">{open} to tick</span>}
+                {open > 0 && <span className="text-[10px] font-mono text-amber-700">{open} to check</span>}
               </button>
             );
           })}
@@ -257,7 +264,7 @@ function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged })
               <span className={`w-4 h-4 rounded border flex items-center justify-center text-[10px] ${allMonths ? 'bg-ember border-ember text-white' : 'border-bdr'}`}>{allMonths ? '✓' : ''}</span>All months</button>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            {[['Paid', t.paid], ['Ticked off', t.ticked], ['Still to tick', t.open]].map(([k, v]) => (
+            {[['Paid', t.paid], ['Seen on a statement', t.ticked], ['Not seen yet', t.open]].map(([k, v]) => (
               <div key={k} className="glass-card rounded-2xl px-4 py-3">
                 <div className={label}>{k}</div><div className="font-mono text-base font-bold text-paper">{m(v)}</div>
               </div>
@@ -273,7 +280,7 @@ function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged })
               <div key={b.id} className="px-5 py-2.5 grid grid-cols-12 gap-2 items-center border-b border-bdr/60 last:border-0">
                 <span className="col-span-1">
                   {sel !== 'none' && (
-                    <button disabled={busy} onClick={() => tick(b)} title={b.reconciled_at ? 'Ticked off the statement' : 'Tick when you see it on the statement'}
+                    <button disabled={busy} onClick={() => tick(b)} title={b.reconciled_at ? 'Seen on the statement' : 'Check it when you see it on the statement'}
                       className={`w-5 h-5 rounded border-2 flex items-center justify-center text-[11px] ${b.reconciled_at ? 'bg-ember border-ember text-white' : 'border-dim bg-card'}`}>{b.reconciled_at ? '✓' : ''}</button>
                   )}
                 </span>
@@ -300,17 +307,19 @@ function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged })
 }
 
 // ── Journals ─────────────────────────────────────────────────────────────────
-const SOURCE_LABEL = { manual: 'Manual', bill: 'Bill', bill_payment: 'Bill paid', invoice: 'Invoice', payroll: 'Payroll' };
+const SOURCE_LABEL = { manual: 'Manual', bill: 'Bill', bill_payment: 'Bill paid', invoice: 'Sale', invoice_payment: 'Sale paid', credit_note: 'Credit note', credit_refund: 'Refund', expense: 'Expense', expense_payment: 'Expense paid', bank: 'Bank', bank_opening: 'Bank at the start', card_payout: 'Card payout', payroll: 'Payroll' };
 
-function JournalsTab({ accounts, profile, onChanged }) {
+function JournalsTab({ accounts, profile, co, onChanged }) {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState(false);
   const byId = useMemo(() => new Map(accounts.map(a => [a.id, a])), [accounts]);
   const load = useCallback(async () => {
-    const { data } = await supabase.from('journals').select('*, lines:journal_lines(*)').order('date', { ascending: false }).order('number', { ascending: false }).limit(300);
+    let q = supabase.from('journals').select('*, lines:journal_lines(*)');
+    if (co !== 'all') q = q.eq('company', co);
+    const { data } = await q.order('date', { ascending: false }).order('number', { ascending: false }).limit(300);
     setRows(data || []);
-  }, []);
+  }, [co]);
   useEffect(() => { load(); }, [load]);
   const remove = async (j) => {
     if (!confirm(`Delete manual journal ${j.number}?`)) return;
@@ -347,29 +356,30 @@ function JournalsTab({ accounts, profile, onChanged }) {
                     </div>
                   ))}
                   {j.source_type === 'manual' && <button onClick={() => remove(j)} className="mt-2 text-xs text-red-600 hover:underline">Delete this journal</button>}
-                  {j.source_type !== 'manual' && <div className="mt-2 text-[11px] text-dim">Posted by the system. Change the bill and this changes with it.</div>}
+                  {j.source_type !== 'manual' && <div className="mt-2 text-[11px] text-dim">Posted by the system. Change the invoice, bill or bank line and this changes with it.</div>}
                 </div>
               )}
             </div>
           );
         })}
       </div>
-      {adding && <JournalModal accounts={accounts} profile={profile} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); onChanged(); }} />}
+      {adding && <JournalModal accounts={accounts} profile={profile} startIn={co === 'US' ? 'US' : 'UK'} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); load(); onChanged(); }} />}
     </div>
   );
 }
 
-function JournalModal({ accounts, profile, onClose, onSaved }) {
+function JournalModal({ accounts, profile, startIn, onClose, onSaved }) {
   const [date, setDate] = useState(dayKey(new Date()));
   const [memo, setMemo] = useState('');
-  const [currency, setCurrency] = useState('GBP');
+  const [company, setCompany] = useState(startIn);
+  const [currency, setCurrency] = useState(startIn === 'US' ? 'USD' : 'GBP');
   const [lines, setLines] = useState([{ account_id: '', debit: '', credit: '' }, { account_id: '', debit: '', credit: '' }]);
   const setLine = (i, p) => setLines(ls => ls.map((l, j) => j === i ? { ...l, ...p } : l));
   const check = journalBalanced(lines);
   const save = async () => {
     if (!memo.trim()) { alert('Say what it is for'); return; }
     if (!check.ok) { alert(check.reason); return; }
-    const { data: j, error } = await supabase.from('journals').insert({ date, memo: memo.trim(), currency, source_type: 'manual', created_by: profile.id }).select('id').single();
+    const { data: j, error } = await supabase.from('journals').insert({ date, memo: memo.trim(), company, currency, source_type: 'manual', created_by: profile.id }).select('id').single();
     if (error) { alert(error.message); return; }
     const { error: e2 } = await supabase.from('journal_lines').insert(check.lines.map((l, i) => ({ ...l, journal_id: j.id, sort: i })));
     if (e2) { await supabase.from('journals').delete().eq('id', j.id); alert(e2.message); return; }
@@ -383,7 +393,9 @@ function JournalModal({ accounts, profile, onClose, onSaved }) {
           <button onClick={onClose} className="text-muted hover:text-paper"><X size={18} /></button>
         </div>
         <div className="p-5 space-y-3">
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div><label className={label}>Company</label>
+              <SearchSelect className={input} value={company} onChange={e => { setCompany(e.target.value); setCurrency(e.target.value === 'US' ? 'USD' : 'GBP'); }}><option value="UK">ServOS UK</option><option value="US">ServOS US</option></SearchSelect></div>
             <div><label className={label}>Date</label><input type="date" className={input} value={date} onChange={e => setDate(e.target.value)} /></div>
             <div className="col-span-2"><label className={label}>What for</label><input className={input} value={memo} onChange={e => setMemo(e.target.value)} placeholder="Opening balances" /></div>
             <div><label className={label}>Currency</label>

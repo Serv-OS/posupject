@@ -130,7 +130,7 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
       company_id: bill.company_id || null, location_id: bill.location_id || null, deal_id: bill.deal_id || null,
       cost_context: bill.cost_context || 'ongoing', status: bill.status,
       description: (bill.description || '').trim() || null, supplier_ref: (bill.supplier_ref || '').trim() || null,
-      issue_date: bill.issue_date, due_date: bill.due_date || null, currency: cur,
+      issue_date: bill.issue_date, due_date: bill.due_date || null, currency: cur, ledger_company: bill.ledger_company || null,
       subtotal: totals.net, tax_amount: totals.vat, total: totals.gross,
       amounts_inclusive: inc,
       vat_reclaimable: !!bill.vat_reclaimable, vat_reclaim_amount: reclaim,
@@ -158,7 +158,7 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
   };
 
   // Mark paid asks where the money came from, so the books and the
-  // statement tick off know. The date defaults to today.
+  // statement check know. The date defaults to today.
   const markPaid = () => setPaying({ paid_from_id: bill.paid_from_id || '', date: dayKey(new Date()), amount: totals.gross });
   const confirmPaid = async () => {
     if (!paying.paid_from_id) { alert('Pick the card or bank it was paid from'); return; }
@@ -303,6 +303,11 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                   <option value="USD">USD $ (US, sales tax)</option>
                 </SearchSelect>
                 {savedStatus && savedStatus !== 'draft' && <div className="text-[10px] text-dim mt-1">Fixed once the bill is raised.</div>}</div>
+              <div><label className={label}>Whose cost</label>
+                <SearchSelect className={input} disabled={!canWrite} value={bill.ledger_company || ''} onChange={e => set('ledger_company', e.target.value || null)}>
+                  <option value="">{cur === 'USD' ? 'ServOS US' : 'ServOS UK'} (from the currency)</option>
+                  <option value="UK">ServOS UK</option><option value="US">ServOS US</option>
+                </SearchSelect></div>
               <div><label className={label}>Default category</label>
                 <SearchSelect className={input} value={bill.category_id || ''} onChange={e => set('category_id', e.target.value || null)}>
                   <option value="">—</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -344,7 +349,7 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
                 <Check label="Input VAT reclaimable" checked={!!bill.vat_reclaimable} onChange={v => set('vat_reclaimable', v)} />
                 <div><label className={label}>Reclaim amount (blank = full VAT {m(totals.vat)})</label><input type="number" className={input} value={bill.vat_reclaim_amount ?? ''} onChange={e => set('vat_reclaim_amount', e.target.value)} placeholder={String(totals.vat)} /></div>
                 {!bill.has_vat_invoice && bill.vat_reclaimable && totals.vat > 0 &&
-                  <div className="text-[11px] text-amber-600">⚠ Not yet reclaimable — tick "Valid VAT invoice held" once you have the invoice or receipt.</div>}
+                  <div className="text-[11px] text-amber-600">⚠ Not yet reclaimable — check "Valid VAT invoice held" once you have the invoice or receipt.</div>}
               </div>
             )}
 
