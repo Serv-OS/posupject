@@ -26,6 +26,7 @@ import InvoiceBuilder from './crm/InvoiceBuilder.jsx';
 import BillsPanel from './finance/BillsPanel.jsx';
 import BillBuilder from './finance/BillBuilder.jsx';
 import WhatIOwePanel from './finance/WhatIOwePanel.jsx';
+import LedgerPanel from './finance/LedgerPanel.jsx';
 import CategoriesPanel from './finance/CategoriesPanel.jsx';
 import RatesPanel from './finance/RatesPanel.jsx';
 import ExpensesPanel from './finance/ExpensesPanel.jsx';
@@ -410,6 +411,8 @@ export default function Shell({ session }) {
         return <BillsPanel profile={profile} onNavigate={navigateTo} />;
       case 'bill_detail':
         return <BillBuilder billId={detailId} profile={profile} onClose={() => setView('bills')} onNavigate={navigateTo} />;
+      case 'ledger':
+        return <LedgerPanel profile={profile} onNavigate={navigateTo} />;
       case 'what_i_owe':
         return <WhatIOwePanel profile={profile} onNavigate={navigateTo} />;
       case 'finance_categories':
