@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Home, MapPin, Mail, LayoutGrid, Search, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { CORE, COLLAPSIBLE, SUBPAGES, needOk } from './Sidebar.jsx';
+import { CORE, COLLAPSIBLE, SUBPAGES, needOk, subpageSection } from './Sidebar.jsx';
 import { useStickyState } from '../lib/stickyState';
 
 // Mobile information architecture (screens 15–16).
@@ -22,7 +22,7 @@ const SEED_BY_ROLE = {
 export function allDestinations() {
   const out = CORE.map(([key, label, Icon]) => ({ key, label, Icon, group: 'Work' }));
   for (const g of COLLAPSIBLE) for (const [key, label, Icon, need] of g.items) out.push({ key, label, Icon, group: g.label, need });
-  for (const [key, label, Icon, need] of SUBPAGES) out.push({ key, label, Icon, group: 'Money', need });
+  for (const [key, label, Icon, need, parent] of SUBPAGES) out.push({ key, label, Icon, group: subpageSection(parent), need });
   return out;
 }
 

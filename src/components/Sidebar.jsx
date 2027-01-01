@@ -7,7 +7,7 @@ import {
   Ticket, ClipboardList, FileText, LayoutGrid, Sparkles, Flag, BarChart3,
   Bug, Star, BookOpen, List, Layout, Layers, Package, ChevronRight, Plus, Mail, Calendar, MessageSquare, Clock, Plane, CreditCard, Receipt, TrendingUp,
   Warehouse, Boxes, PackagePlus, PackageMinus, ShoppingCart, ClipboardCheck, Truck, Factory,
-  Settings as SettingsIcon, Users as UsersIcon, FileSignature, PhoneCall, Wallet, Tags, Percent, Landmark,
+  Settings as SettingsIcon, Users as UsersIcon, FileSignature, PhoneCall, Wallet, HandCoins, Tags, Percent, Landmark,
   ArrowLeftRight, LayoutDashboard, Search, PanelLeftClose, PanelLeftOpen, Pin, History, CalendarCheck, GanttChart, KanbanSquare, CalendarDays,
 } from 'lucide-react';
 
@@ -54,7 +54,7 @@ export const COLLAPSIBLE = [
   // each item are tabs of it: see MONEY_TABS and SUBPAGES.
   { id: 'money', label: 'Money', items: [
     ['money_home', 'Money home', LayoutDashboard], ['bank_feed', 'Banks and cards', Landmark, 'bank'],
-    ['invoices', 'Sales invoices', Receipt], ['bills', 'Bills and receipts', Wallet],
+    ['invoices', 'Sales invoices', Receipt], ['bills', 'Bills and receipts', Wallet], ['expenses', 'Staff expenses', HandCoins],
     ['posup_account', 'POSUP account', ArrowLeftRight, 'bank'],
     ['finance_reports', 'Reports', BarChart3], ['finance_categories', 'Money settings', Tags],
   ] },
@@ -84,12 +84,15 @@ export const COLLAPSIBLE = [
 ];
 
 // Screens that are a tab of a menu item. Not in the menu, but search, pins and
-// old links still find them.
+// old links still find them, and say which menu item they are inside.
 export const SUBPAGES = [
-  ['expenses', 'Staff expenses', Receipt, null, 'bills'], ['what_i_owe', 'What we owe', Banknote, null, 'bills'],
+  ['what_i_owe', 'What we owe', Banknote, null, 'bills'],
   ['finance_vat', 'VAT', FileText, null, 'finance_reports'], ['ledger', 'The books', BookOpen, 'bank', 'finance_reports'],
   ['finance_rates', 'Tax rates', Percent, null, 'finance_categories'],
 ];
+
+/** Where a tab lives, in words: "In Reports". */
+export const subpageSection = (parent) => `In ${COLLAPSIBLE.flatMap(g => g.items).find(([k]) => k === parent)[1]}`;
 
 // Configured, not visited: templates sit next to Settings.
 const FOOTER_NAV = [['project_templates', 'Project templates', Layers], ['account', 'My Account', User], ['settings', 'Settings', SettingsIcon]];
@@ -103,7 +106,7 @@ const ACTIVE_MAP = {
   onboarding_detail: 'onboarding', project_detail: 'projects', task_detail: 'tasks',
   ticket_detail: 'tickets', form_detail: 'forms', feature_request_detail: 'feature_requests',
   release_detail: 'releases', invoice_detail: 'invoices',
-  bill_detail: 'bills', expense_detail: 'bills', work: 'work_board',
+  bill_detail: 'bills', expense_detail: 'expenses', work: 'work_board',
   ...Object.fromEntries(SUBPAGES.map(([key, , , , parent]) => [key, parent])),
 };
 
@@ -112,7 +115,7 @@ const DEFAULT_GROUPS = { appbuild: false, crm: true, sales: false, money: true, 
 const INDEX = [
   ...CORE.map(([key, label, Icon]) => ({ key, label, Icon, section: 'Work' })),
   ...COLLAPSIBLE.flatMap(g => g.items.map(([key, label, Icon, need]) => ({ key, label, Icon, section: g.label, need }))),
-  ...SUBPAGES.map(([key, label, Icon, need]) => ({ key, label, Icon, section: 'Money', need })),
+  ...SUBPAGES.map(([key, label, Icon, need, parent]) => ({ key, label, Icon, section: subpageSection(parent), need })),
   ...FOOTER_NAV.map(([key, label, Icon]) => ({ key, label, Icon, section: 'Account' })),
 ];
 const BY_KEY = Object.fromEntries(INDEX.map(r => [r.key, r]));

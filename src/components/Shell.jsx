@@ -430,7 +430,7 @@ export default function Shell({ session }) {
       case 'finance_rates':
         return money(<RatesPanel profile={profile} />);
       case 'expenses':
-        return money(<ExpensesPanel profile={profile} onNavigate={navigateTo} />);
+        return <ExpensesPanel profile={profile} onNavigate={navigateTo} />;
       case 'expense_detail':
         return <ExpenseBuilder expenseId={detailId} profile={profile} onClose={() => setView('expenses')} onNavigate={navigateTo} />;
       case 'finance_vat':

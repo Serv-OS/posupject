@@ -76,7 +76,7 @@ export default function MoneyPreview({ profile }) {
   const nav = () => {};
   const tabs = (x) => <MoneyTabs view={view} onGo={setView} allow={(n) => needOk(profile, n)}>{x}</MoneyTabs>;
   const S = { money_home: () => <MoneyHome profile={profile} onNavigate={nav} onGo={setView} />, posup_account: () => <PosupAccount onNavigate={nav} />, bank_feed: () => <BankFeedPanel profile={profile} onNavigate={nav} />,
-    bills: () => tabs(<BillsPanel profile={profile} onNavigate={nav} />), what_i_owe: () => tabs(<WhatIOwePanel profile={profile} onNavigate={nav} />), expenses: () => tabs(<ExpensesPanel profile={profile} onNavigate={nav} />), ledger: () => tabs(<LedgerPanel profile={profile} onNavigate={nav} />),
+    bills: () => tabs(<BillsPanel profile={profile} onNavigate={nav} />), what_i_owe: () => tabs(<WhatIOwePanel profile={profile} onNavigate={nav} />), expenses: () => <ExpensesPanel profile={profile} onNavigate={nav} />, ledger: () => tabs(<LedgerPanel profile={profile} onNavigate={nav} />),
     finance_vat: () => tabs(<VatReturnPanel profile={profile} />), finance_reports: () => tabs(<div />), finance_categories: () => tabs(<CategoriesPanel profile={profile} />), finance_rates: () => tabs(<RatesPanel profile={profile} />) };
   return (
     <div className="flex h-screen" style={{ background: 'var(--scene-bg)' }}>

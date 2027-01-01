@@ -1,7 +1,7 @@
 // One menu item, a few screens: the tabs sit above the screen that was always
 // there, and each tab keeps its own address so old links and pins still work.
 export const MONEY_TABS = [
-  [['bills', 'Bills'], ['expenses', 'Staff expenses'], ['what_i_owe', 'What we owe']],
+  [['bills', 'Bills'], ['what_i_owe', 'What we owe']],
   [['finance_reports', 'Summary'], ['finance_vat', 'VAT'], ['ledger', 'The books', 'bank']],
   [['finance_categories', 'Categories'], ['finance_rates', 'Tax rates']],
 ];
