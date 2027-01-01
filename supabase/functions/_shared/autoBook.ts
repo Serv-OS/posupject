@@ -8,7 +8,8 @@
 //              reference names that invoice, or the payer is that customer and
 //              no other invoice of theirs is for the same amount
 //   money out  the amount is exactly one open bill's, from that supplier,
-//              and under the limit
+//              and under the limit; or one bill already marked paid from
+//              this same account within a week (its receipt came by email)
 // Asks: everything else. Always asks for Amazon (it could be anyone's), for
 // anything a person has undone, and for investment, loans and tax.
 //
@@ -44,7 +45,7 @@ export const owed = (i: Obj) => r2(Number(i.total || 0) - Number(i.amount_paid |
 
 /** What to do with one line by itself, or null to ask.
  *  invoices: open ones. paid: already marked paid and not linked to a bank line. */
-export function decide(t: Obj, ctx: { invoices: Obj[]; paid: Obj[]; bills: Obj[] }): { type: "invoice" | "invoice_paid" | "bill"; id: string; why: string } | null {
+export function decide(t: Obj, ctx: { invoices: Obj[]; paid: Obj[]; bills: Obj[]; paidBills?: Obj[] }): { type: "invoice" | "invoice_paid" | "bill" | "bill_paid"; id: string; why: string } | null {
   if (t.reconciled || t.auto_off || t.status === "pending" || neverAuto(t)) return null;
   const amt = r2(t.amount);
   const text = `${t.payee || ""} ${t.description || ""}`;
@@ -68,10 +69,13 @@ export function decide(t: Obj, ctx: { invoices: Obj[]; paid: Obj[]; bills: Obj[]
     return { type: theirs[0].type, id: theirs[0].i.id, why: `${theirs[0].i.company_name} has one invoice for exactly this amount, INV-${theirs[0].i.invoice_number}` };
   }
   if (amt < 0) {
-    if (-amt >= AUTO_LIMIT) return null;
-    const hits = ctx.bills.filter((b) => ccy(b) === ccy(t) && r2(Number(b.total) - Number(b.amount_paid || 0)) === -amt && sameName(t.payee, b.supplier_name));
-    if (hits.length !== 1) return null;
-    return { type: "bill", id: hits[0].id, why: `${hits[0].supplier_name} has one open bill for exactly this amount` };
+    const near = (b: Obj) => Math.abs(Date.parse(String(b.paid_at).slice(0, 10)) - Date.parse(String(t.booking_date).slice(0, 10))) <= 7 * 86400000;
+    const already = (ctx.paidBills || []).filter((b) => ccy(b) === ccy(t) && b.bank_account_id && b.bank_account_id === t.account_id && r2(b.amount_paid || b.total) === -amt && near(b) && sameName(t.payee, b.supplier_name));
+    const open = ctx.bills.filter((b) => ccy(b) === ccy(t) && r2(Number(b.total) - Number(b.amount_paid || 0)) === -amt && sameName(t.payee, b.supplier_name));
+    if (already.length === 1 && !open.length) return { type: "bill_paid", id: already[0].id, why: `BILL-${already[0].bill_number} from ${already[0].supplier_name} was paid from this account for exactly this amount` };
+    if (-amt >= AUTO_LIMIT || already.length) return null;
+    if (open.length !== 1) return null;
+    return { type: "bill", id: open[0].id, why: `${open[0].supplier_name} has one open bill for exactly this amount` };
   }
   return null;
 }
@@ -100,26 +104,31 @@ export async function bookInvoice(admin: any, txn: Obj, inv: Obj, by: { by: stri
 export async function autoBook(admin: any): Promise<number> {
   const { data: txns } = await admin.from("bank_transactions").select("*").eq("reconciled", false).eq("auto_off", false).order("booking_date").limit(500);
   if (!txns?.length) return 0;
-  const [inv, paid, bills, linked] = await Promise.all([
+  const [inv, paid, bills, linked, pb, pbl, accs] = await Promise.all([
     admin.from("invoices").select("*, company:companies(name)").in("status", ["sent", "viewed"]).limit(1000),
     admin.from("invoices").select("*, company:companies(name)").eq("status", "paid").order("paid_at", { ascending: false }).limit(1000),
     admin.from("bills").select("*, supplier:inv_suppliers(name)").in("status", ["to_pay", "partially_paid"]).limit(500),
     admin.from("bank_transactions").select("matched_id").eq("matched_type", "invoice").not("matched_id", "is", null).limit(5000),
+    admin.from("bills").select("*, supplier:inv_suppliers(name)").eq("status", "paid").not("paid_from_id", "is", null).order("paid_at", { ascending: false }).limit(1000),
+    admin.from("bank_transactions").select("matched_id").eq("matched_type", "bill").not("matched_id", "is", null).limit(5000),
+    admin.from("ledger_accounts").select("id, bank_account_id").eq("owner", "servos").not("bank_account_id", "is", null),
   ]);
   // Without the whole picture "only one fits" cannot be known, so do nothing.
-  for (const q of [inv, paid, bills, linked]) if (q.error) throw new Error(q.error.message);
+  for (const q of [inv, paid, bills, linked, pb, pbl, accs]) if (q.error) throw new Error(q.error.message);
   const taken = new Set((linked.data || []).map((x: Obj) => x.matched_id));
   const named = (rows: Obj[]) => (rows || []).map((i) => ({ ...i, company_name: i.company?.name }));
   let invoices: Obj[] = named(inv.data), paidOpen: Obj[] = named(paid.data).filter((i) => !taken.has(i.id));
   let open: Obj[] = (bills.data || []).map((b: Obj) => ({ ...b, supplier_name: b.supplier?.name }));
+  const billTaken = new Set((pbl.data || []).map((x: Obj) => x.matched_id)), bankOf = new Map((accs.data || []).map((a: Obj) => [a.id, a.bank_account_id]));
+  let paidBills: Obj[] = (pb.data || []).filter((b: Obj) => !billTaken.has(b.id)).map((b: Obj) => ({ ...b, supplier_name: b.supplier?.name, bank_account_id: bankOf.get(b.paid_from_id) }));
   let done = 0;
   for (const t of txns) {
-    const d = decide(t, { invoices, paid: paidOpen, bills: open });
+    const d = decide(t, { invoices, paid: paidOpen, bills: open, paidBills });
     if (!d) continue;
     try {
-      if (d.type === "bill") {
-        const b = open.find((x) => x.id === d.id)!;
-        const { error } = await admin.from("bills").update({ status: "paid", amount_paid: b.total, paid_at: t.booking_date, payment_method: "bank", payment_reference: t.dedup_key }).eq("id", b.id).in("status", ["to_pay", "partially_paid"]);
+      if (d.type === "bill" || d.type === "bill_paid") {
+        const b = [...open, ...paidBills].find((x) => x.id === d.id)!;
+        const { error } = d.type === "bill_paid" ? { error: null } : await admin.from("bills").update({ status: "paid", amount_paid: b.total, paid_at: t.booking_date, payment_method: "bank", payment_reference: t.dedup_key }).eq("id", b.id).in("status", ["to_pay", "partially_paid"]);
         if (error) throw new Error(error.message);
         const { error: e2 } = await admin.from("bank_transactions").update({ reconciled: true, matched_type: "bill", matched_id: b.id, booked_by: "ai", booked_at: new Date().toISOString(), booked_why: d.why }).eq("id", t.id);
         if (e2) throw new Error(e2.message);
@@ -128,7 +137,7 @@ export async function autoBook(admin: any): Promise<number> {
         const r = await bookInvoice(admin, t, i, { by: "ai", why: d.why });
         if (!r.ok) continue;
       }
-      invoices = invoices.filter((x) => x.id !== d.id); paidOpen = paidOpen.filter((x) => x.id !== d.id); open = open.filter((x) => x.id !== d.id);
+      invoices = invoices.filter((x) => x.id !== d.id); paidOpen = paidOpen.filter((x) => x.id !== d.id); open = open.filter((x) => x.id !== d.id); paidBills = paidBills.filter((x) => x.id !== d.id);
       done++;
     } catch (e) { console.error("auto book", t.id, (e as Error).message); }
   }

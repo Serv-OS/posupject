@@ -43,6 +43,23 @@ export function seedMoney() {
       auto(1, 251.4, 'MILL LANE COFFEE LTD', 1101), auto(2, 251.4, 'MILL LANE COFFEE LTD', 1102), auto(3, 251.4, 'MILL LANE COFFEE LTD', 1103)],
     journals: [{ id: 'mj1', number: 41, company: 'US', date: day(-1), memo: 'Northwind Kiosks #1002', source_type: 'bill', source_id: 'b1', currency: 'USD', lines: [{ id: 'x1', account_id: 'eq', debit: 1240.5, credit: 0, sort: 1 }, { id: 'x2', account_id: 'ap', debit: 0, credit: 1240.5, sort: 2 }] }],
   });
+  const mailRow = (id, status, data, plan, x = {}) => ({ id, message_id: id, part: 0, status, checked: true, from_email: 'billing@' + id + '.test', subject: 'Invoice', received_at: day(-2) + 'T09:00:00Z', supplier_id: null, bill_id: null, file_path: 'bill/' + id + '.pdf', mime_type: 'application/pdf', why: (plan?.reasons || []).slice(0, 2).join('. '), data: { kind: 'invoice', currency: 'USD', tax: 0, lines: [], ...data }, plan, ...x });
+  TABLES.expense_categories = TABLES.expense_categories?.length ? TABLES.expense_categories : [{ id: 'ec1', code: 'software', label: 'Software & subscriptions', active: true, sort: 1 }, { id: 'ec2', code: 'equipment', label: 'Equipment', active: true, sort: 2 }];
+  TABLES.bill_inbox_settings = [{ id: 1, on_now: !/mailoff/.test(window.location.search), email: 'you@example.test', last_ok_at: new Date().toISOString(), last_error: null }];
+  TABLES.bill_inbox = [
+    mailRow('cloudhost', 'waiting', { supplier: 'Cloud Hosting Inc', number: 'CH-00013', bill_to: 'ServOS', issue_date: day(-3), total: 204.38, net: 204.38, paid: true, paid_on: day(-3), card_last4: '7777', lines: [{ name: 'Pro plan', qty: 1, amount: 25 }, { name: 'Compute hours', qty: 2, amount: 179.38 }] }, { do: 'bill', reasons: ['New supplier', 'UK or US?', 'Which card ends 7777?'], bill: { ledger_company: 'US', category: 'software' }, pay: { account_id: null } }),
+    mailRow('parts', 'waiting', { kind: 'receipt', supplier: 'Scanner Supply Co', currency: 'GBP', total: 212.4, paid_amount: 212.4, paid: true, paid_on: day(-1), card_last4: '8888' }, { do: 'pay', bill_id: 'b2', pay: { account_id: null }, reasons: [] }, { why: 'Which card ends 8888?', file_path: null }),
+    mailRow('order', 'held', { kind: 'order', supplier: 'Northwind Kiosks', number: 'SO-44', total: 640 }, { do: 'hold' }),
+    mailRow('done1', 'booked', { supplier: 'Email Sender Co', total: 20 }, {}, { done_by: 'ai', done_at: day(-1), bill_id: 'b1' }), mailRow('done2', 'booked', { supplier: 'Email Sender Co', total: 20 }, {}, { done_by: 'ai', done_at: day(-4), bill_id: 'b1' })];
+  const inv0 = supabase.functions.invoke;
+  supabase.functions.invoke = async (name, o) => {
+    if (name !== 'bill-inbox') return inv0(name, o);
+    const b = o.body, r = TABLES.bill_inbox.find(x => x.id === b.id); window.__sent = b;
+    if (b.action === 'check') return { data: { ok: true, kept: 0, left: 0 }, error: null };
+    if (/^turn/.test(b.action)) { TABLES.bill_inbox_settings[0].on_now = b.action === 'turn_on'; return { data: { ok: true }, error: null }; }
+    Object.assign(r, b.action === 'undo' ? { status: 'waiting', bill_id: null } : { status: b.action === 'skip' ? 'skipped' : 'booked', done_by: 'person' });
+    return { data: { ok: true, bill_number: 1010 }, error: null };
+  };
   const j = (number, date, memo, currency, company, source_type = 'bill_payment') => ({ id: 'pj' + number, number, date, memo, source_type, source_id: 'b1', currency, company });
   TABLES.journal_lines = [{ id: 'p1', account_id: 'cot', debit: 0, credit: 1240.5, journal: j(42, day(-1), 'Paid: Northwind Kiosks #1002', 'USD', 'US') }, { id: 'p2', account_id: 'cot', debit: 0, credit: 240, journal: j(12, day(-25), 'Paid: Cloud Hosting #1001', 'GBP', 'UK') }, { id: 'p3', account_id: 'hold', debit: 60, credit: 0, journal: j(13, day(-20), 'Paid: INV-1019 Oak Grill', 'GBP', 'UK', 'invoice_payment') }];
   const old = supabase.rpc;
