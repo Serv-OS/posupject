@@ -56,6 +56,19 @@ export function progressOf(tasks = []) {
 }
 
 /**
+ * Where a phase (a section of a project) stands, worked out from its tasks.
+ * A phase goes to In progress as soon as any task in it is started or ticked,
+ * and to Done only when every task is done. Nobody sets it by hand.
+ */
+export function phaseState(tasks = []) {
+  const p = progressOf(tasks);
+  if (!p.total) return { key: 'empty', label: '', tone: undefined };
+  if (p.done === p.total) return { key: 'done', label: 'Done', tone: 'primary' };
+  if (p.done || p.inProgress || p.blocked) return { key: 'in_progress', label: 'In progress', tone: 'amber' };
+  return { key: 'todo', label: 'Not started', tone: undefined };
+}
+
+/**
  * Group tasks for display.
  * @param tasks   the already-filtered list
  * @param by      'project' | 'assignee' | 'due' | 'priority'

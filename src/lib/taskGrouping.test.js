@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dueBucket, groupTasks, progressOf, rowSubtitle, DUE_LABEL } from './taskGrouping.js';
+import { dueBucket, groupTasks, progressOf, rowSubtitle, phaseState, DUE_LABEL } from './taskGrouping.js';
 
 // A Wednesday, so "this week" has room either side of it.
 const NOW = new Date('2026-09-02T09:00:00');
@@ -106,5 +106,25 @@ describe('rowSubtitle', () => {
   });
   it('mentions subtasks and the project', () => {
     expect(rowSubtitle(t({ project_id: 'p1' }), { projects, subtaskCount: 3 })).toBe('3 subtasks · Alfred Works');
+  });
+});
+
+describe('phaseState', () => {
+  const t = (status) => ({ status });
+  it('is Not started when nothing is touched', () => {
+    expect(phaseState([t('todo'), t('todo')]).key).toBe('todo');
+  });
+  it('goes to In progress as soon as one task is ticked', () => {
+    expect(phaseState([t('done'), t('todo')])).toMatchObject({ key: 'in_progress', label: 'In progress', tone: 'amber' });
+  });
+  it('goes to In progress when a task is started or blocked', () => {
+    expect(phaseState([t('in_progress'), t('todo')]).key).toBe('in_progress');
+    expect(phaseState([t('blocked'), t('todo')]).key).toBe('in_progress');
+  });
+  it('is Done only when every task is done', () => {
+    expect(phaseState([t('done'), t('done')]).key).toBe('done');
+  });
+  it('has no label when the phase is empty', () => {
+    expect(phaseState([]).label).toBe('');
   });
 });
