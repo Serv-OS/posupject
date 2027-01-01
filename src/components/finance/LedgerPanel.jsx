@@ -307,7 +307,7 @@ function PaidFromTab({ accounts, profile, onNavigate, onAddAccount, onChanged })
 }
 
 // ── Journals ─────────────────────────────────────────────────────────────────
-const SOURCE_LABEL = { manual: 'Manual', bill: 'Bill', bill_payment: 'Bill paid', invoice: 'Sale', invoice_payment: 'Sale paid', credit_note: 'Credit note', credit_refund: 'Refund', expense: 'Expense', expense_payment: 'Expense paid', bank: 'Bank', bank_opening: 'Bank at the start', card_payout: 'Card payout', payroll: 'Payroll' };
+const SOURCE_LABEL = { manual: 'Manual', bill: 'Bill', bill_payment: 'Bill paid', invoice: 'Sale', invoice_payment: 'Sale paid', credit_note: 'Credit note', credit_refund: 'Refund', expense: 'Expense', expense_payment: 'Expense paid', bank: 'Bank', bank_opening: 'Bank at the start', card_payout: 'Card payout', payroll: 'Payroll', payroll_paid: 'Pay sent' };
 
 function JournalsTab({ accounts, profile, co, onChanged }) {
   const [rows, setRows] = useState([]);

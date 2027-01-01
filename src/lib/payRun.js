@@ -7,6 +7,9 @@ const pad = (n) => String(n).padStart(2, '0');
 const days = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** The owner, and editors the owner switched on. The database checks it too. */
+export const canSeePay = (p) => p?.role === 'owner' || (p?.role === 'editor' && !!p?.pay_access);
+
 /** Bank holidays in England, worked out, so payday never lands on one. */
 export function bankHolidays(y) {
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
@@ -29,12 +32,16 @@ export function periodFor(date, startDay, payday) {
   const pay = paydayFor(y, m, payday, bankHolidays(y));
   return { start, end, payday: pay, name: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), ...taxPeriod(pay) };
 }
-/** The month to work on: the open one, else the one after the last approved, else this one. */
-export function currentPeriod(runs, today, startDay, payday) {
-  const open = runs.find(r => r.status === 'draft');
-  if (open) return periodFor(open.period_end, startDay, payday);
-  const now = periodFor(today, startDay, payday), last = runs.filter(r => r.status === 'approved').map(r => r.period_end).sort().pop();
-  return last && last >= now.end ? periodFor(addDays(last, 1), startDay, payday) : now;
+/** The month to work on: the open one, else the first one nobody has approved.
+ *  A missed month is never skipped while someone was employed in it. */
+export function currentPeriod(runs, today, startDay, payday, people = []) {
+  const open = runs.find(r => r.status === 'draft'), at = (d) => periodFor(d, startDay, payday);
+  if (open) return at(open.period_end);
+  const now = at(today), last = runs.filter(r => r.status === 'approved').map(r => r.period_end).sort().pop();
+  const on = people.filter(p => p.active && p.pay_from), first = on.map(p => p.pay_from).sort()[0];
+  let p = last ? at(addDays(last, 1)) : first && first < today ? at(first) : now;
+  while (p.end < now.start && !on.some(x => x.pay_from <= p.end && (!x.leave_on || x.leave_on >= p.start))) p = at(addDays(p.end, 1));
+  return p;
 }
 
 /** Tax weeks left, counting the one they were made a director in. */
@@ -59,7 +66,7 @@ const workingDays = (from, to, work) => (from > to ? 0 : leaveDates({ start_date
 /** One person's month. Returns the payslip, what it pays for, and what to check.
  *  stop: cannot be approved until fixed. check: worth a look. */
 export function personMonth(person, period, ctx) {
-  const { profile = {}, punches = [], leave = [], expenses = [], paid = new Set(), slips = [], extras = [], today } = ctx;
+  const { profile = {}, punches = [], leave = [], expenses = [], paid = new Set(), slips = [], extras = [] } = ctx;
   const stop = [], check = [], items = [], work = profile.work_days?.length ? profile.work_days : MON_FRI;
   const id = person.user_id, hourly = person.pay_type === 'hourly', perWeek = work.length, weekly = Number(person.weekly_hours || 0);
   const from = person.pay_from, to = person.leave_on && person.leave_on < period.end ? person.leave_on : period.end;
@@ -75,7 +82,7 @@ export function personMonth(person, period, ctx) {
   const due = mine.filter(x => x.status === 'approved' && !paid.has(`hours:${x.id}`));
   if (hourly) for (const x of due) items.push({ kind: 'hours', ref: x.id });
   const waiting = mine.filter(x => !['approved', 'voided'].includes(x.status));
-  if (waiting.length) check.push(`${plural(waiting.length, 'shift')} not approved yet${hourly ? ', so not paid this month' : ''}.`);
+  if (hourly && waiting.length) check.push(`${plural(waiting.length, 'shift')} not approved yet, so not paid this month.`);
 
   const rows = leave.filter(x => x.user_id === id);
   if (rows.some(x => x.status === 'pending' && x.start_date <= to)) check.push('A time off request is waiting for a yes or no.');
@@ -117,6 +124,8 @@ export function personMonth(person, period, ctx) {
   } catch (e) { stop.push(e.message); return { person, slip: null, items, stop, check }; }
 
   slip.sickDates = off.sick.map(x => x.d); slip.holidayDates = off.holiday.map(x => x.d);
+  const e = ctx.employer || {};
+  slip.print = { employer: e.legal_name || 'SERVOS APP LIMITED', payeRef: e.paye_reference || '', name: person.legal_name || profile.display_name || '', ni: person.ni_number || '', start: period.start, end: period.end, payday: period.payday, month: period.name };
   slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter;
   slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: r2(ytd('pension_employee') + slip.pensionEmployee) };
   const wage = hourly ? Number(person.hourly_rate) : weekly ? Number(person.annual_salary) / (52 * weekly) : 0, min = minimumWage(person.dob, period.start);
@@ -128,7 +137,6 @@ export function personMonth(person, period, ctx) {
   if (!person.ni_number) check.push('No National Insurance number yet.');
   if (!person.sort_code || !person.account_number) check.push('No bank details to pay them to.');
   if (hourly && !due.length && !sum(off.holiday) && !sickNow) check.push('No approved hours this month.');
-  if (today && today < period.end && hourly) check.push('The pay month has not finished. Later hours go into next month if you approve now.');
   return { person, slip, items, stop, check };
 }
 
@@ -149,9 +157,17 @@ export const slipRow = ({ person, slip, items }, extras = []) => ({
   net: slip.net, expenses: slip.expenses, to_pay: slip.toPay, detail: slip, extras, items,
 });
 
+/** Someone who cannot be worked out yet, kept so what was typed in is not lost. */
+export const emptyRow = (userId, extras) => ({ user_id: userId, gross: 0, tax: 0, employee_ni: 0, employer_ni: 0, loans: 0, pension_employee: 0, pension_employer: 0, after_tax: 0, net: 0, expenses: 0, to_pay: 0, detail: {}, extras, items: [] });
+
+/** The bank lines that could be this payslip: the same amount, near payday. */
+export const payLines = (slip, lines, payday) => lines.filter(t => !t.reconciled && (t.currency || 'GBP') === 'GBP' && Math.abs(Number(t.amount) + Number(slip.to_pay)) < 0.005 && Math.abs(days(payday, t.booking_date)) <= 10);
+
 /** When to pay HMRC and the pension: the 22nd after the tax month, and of the month after payday. */
 export function payBy(period) {
   const at = (y, m) => `${m > 12 ? y + 1 : y}-${pad(m > 12 ? m - 12 : m)}-22`;
   const [y, m] = period.payday.split('-').map(Number);
   return { hmrc: at(period.year, period.month + 4), pension: at(y, m + 1) };
 }
+
+export const taxYearNow = (today = new Date().toISOString().slice(0, 10)) => taxPeriod(today).year;

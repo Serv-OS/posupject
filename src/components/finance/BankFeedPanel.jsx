@@ -353,7 +353,7 @@ export default function BankFeedPanel({ profile, onNavigate }) {
                   <div key={t.id} className="px-4 py-2.5 flex items-center gap-3 text-sm">
                     <div className="flex-1 min-w-0">
                       <div className="text-paper truncate">{tidyName(t.payee || t.description)}</div>
-                      <div className="text-[10px] text-dim">{fmtD(t.booking_date)} · {t.matched_type === 'refund' ? 'refund pair' : t.matched_type === 'card_payout' ? payoutLine(payoutOf(t)) : t.matched_type === 'account' ? books.accounts.find(x => x.id === t.ledger_account_id)?.name || 'the books' : t.matched_type}{t.assigned_to ? ` · ${nameOf(t.assigned_to)}` : ''}</div>
+                      <div className="text-[10px] text-dim">{fmtD(t.booking_date)} · {t.matched_type === 'refund' ? 'refund pair' : t.matched_type === 'card_payout' ? payoutLine(payoutOf(t)) : t.matched_type === 'account' ? books.accounts.find(x => x.id === t.ledger_account_id)?.name || 'the books' : t.matched_type === 'payslip' ? 'staff pay' : t.matched_type}{t.assigned_to ? ` · ${nameOf(t.assigned_to)}` : ''}</div>
                       {t.booked_by && <div className="text-[11px] text-muted">{t.booked_by === 'person' ? `By ${nameOf(t.booked_by_id)}` : <><Sparkles size={11} className="inline -mt-0.5 mr-1 text-uv" />{t.booked_why || 'Matched for you'}</>}</div>}
                     </div>
                     <div className={`tabular-nums shrink-0 ${t.amount > 0 ? 'text-emerald-600' : 'text-paper'}`}>{t.amount > 0 ? '+' : ''}{fmtMoney(t.amount, t.currency)}</div>

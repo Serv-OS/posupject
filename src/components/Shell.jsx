@@ -29,6 +29,7 @@ import WhatIOwePanel from './finance/WhatIOwePanel.jsx';
 import LedgerPanel from './finance/LedgerPanel.jsx';
 import MoneyHome from './money/MoneyHome.jsx';
 import PosupAccount from './money/PosupAccount.jsx';
+import PayrollPanel from './payroll/PayrollPanel.jsx';
 import MoneyTabs from './money/MoneyTabs.jsx';
 import CategoriesPanel from './finance/CategoriesPanel.jsx';
 import RatesPanel from './finance/RatesPanel.jsx';
@@ -417,6 +418,8 @@ export default function Shell({ session }) {
         return <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
       case 'posup_account':
         return needOk(profile, 'bank') ? <PosupAccount onNavigate={navigateTo} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
+      case 'payroll':
+        return needOk(profile, 'pay') ? <PayrollPanel profile={profile} onGo={setView} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
       case 'bills':
         return money(<BillsPanel profile={profile} onNavigate={navigateTo} />);
       case 'bill_detail':

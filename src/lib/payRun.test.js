@@ -15,6 +15,13 @@ describe('dates', () => {
     expect(currentPeriod([], '2027-01-10', 27, 26).name).toBe('January 2027');
     expect(currentPeriod([{ status: 'approved', period_end: '2027-01-26' }], '2027-01-25', 27, 26).name).toBe('February 2027');
   });
+  it('never skips a month someone was employed in', () => {
+    const who = [{ active: true, pay_from: '2027-01-04' }], jan1 = [{ status: 'approved', period_end: '2027-01-26' }];
+    expect(currentPeriod([], '2027-03-10', 27, 26, who).name).toBe('January 2027');
+    expect(currentPeriod(jan1, '2027-04-10', 27, 26, who).name).toBe('February 2027');
+    expect(currentPeriod(jan1, '2027-04-10', 27, 26, [{ ...who[0], leave_on: '2027-01-20' }]).name).toBe('April 2027');
+    expect(currentPeriod([], '2027-01-10', 27, 26, [{ active: true, pay_from: '2027-02-01' }]).name).toBe('January 2027');
+  });
   it('a director from 1 December has 18 weeks left, as HMRC says', () => expect(directorWeeks('2026-12-01', 2026)).toBe(18));
   it('when to pay', () => expect(payBy(jan)).toEqual({ hmrc: '2027-02-22', pension: '2027-02-22' }));
 });

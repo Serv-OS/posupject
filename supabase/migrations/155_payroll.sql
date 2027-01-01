@@ -27,6 +27,11 @@ begin
      and coalesce((select role from profiles where id = auth.uid()), '') <> 'owner' then
     raise exception 'Only the owner can change who sees pay';
   end if;
+  -- These decide how much holiday someone gets, so nobody sets their own.
+  if (new.work_days, new.employed_from, new.leave_entitlement_days) is distinct from (old.work_days, old.employed_from, old.leave_entitlement_days)
+     and auth.uid() is not null and not can_see_pay() then
+    raise exception 'Only people who run payroll can change holiday and working days';
+  end if;
   return new;
 end $$;
 drop trigger if exists guard_pay_access on public.profiles;
@@ -146,6 +151,11 @@ begin
   n.updated_at := now(); n.updated_by := auth.uid();
   delete from payroll_people where user_id = u;
   insert into payroll_people select (n).*;
+  update profiles set
+    work_days = case when p ? 'work_days' then (select array_agg(x::int order by x::int) from jsonb_array_elements_text(p->'work_days') x) else work_days end,
+    employed_from = case when p ? 'employed_from' then (p->>'employed_from')::date else employed_from end,
+    leave_entitlement_days = case when p ? 'leave_entitlement_days' then (p->>'leave_entitlement_days')::numeric else leave_entitlement_days end
+   where id = u;
   insert into payroll_log (actor_id, about_id, what) values (auth.uid(), u, 'Saved pay details' ||
     case when (was.annual_salary, was.hourly_rate, was.pay_type) is distinct from (n.annual_salary, n.hourly_rate, n.pay_type) then ', pay changed' else '' end ||
     case when (was.sort_code, was.account_number) is distinct from (n.sort_code, n.account_number) then ', bank details changed' else '' end);
@@ -176,6 +186,13 @@ begin
   insert into payroll_log (actor_id, what) values (auth.uid(), 'Opened everyone''s payslips: ' || left(coalesce(nullif(p_why,''),'not said'), 60));
   return query select s.* from payroll_slips s join payroll_runs r on r.id = s.run_id order by r.payday, s.user_id;
 end $$;
+
+-- Pay that is approved and not yet matched to the bank. For Money home.
+create or replace function public.payroll_unpaid() returns table (slip_id uuid, user_id uuid, to_pay numeric, payday date)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.user_id, s.to_pay, r.payday from payroll_slips s join payroll_runs r on r.id = s.run_id
+   where can_see_pay() and can_see_bank() and r.status = 'approved' and s.paid_at is null and s.to_pay > 0;
+$$;
 
 create or replace function public.payroll_run_start(p_tax_year int, p_tax_month int, p_start date, p_end date, p_payday date) returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -456,6 +473,10 @@ create policy time_off_ask on public.time_off for insert to authenticated with c
 -- Put right the days on what is already there.
 update public.time_off set days = days where days <> time_off_days(user_id, start_date, end_date, half_day);
 
+-- Whoever runs payroll needs everyone's hours. Only the owner could read them.
+drop policy if exists shift_punches_read_pay on public.shift_punches;
+create policy shift_punches_read_pay on public.shift_punches for select to authenticated using (can_see_pay());
+
 -- Hours already paid for cannot be changed.
 create or replace function public.paid_hours_guard() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -477,7 +498,7 @@ do $$ declare f text; begin
   end loop;
   foreach f in array array['payroll_people_list(text)','payroll_person_save(jsonb)','payroll_employer_save(jsonb)','payroll_dates()','payroll_slips_list(text)',
       'payroll_run_start(int,int,date,date,date)','payroll_slips_save(uuid,jsonb,numeric)','payroll_run_remove(uuid)','payroll_run_approve(uuid)','payroll_run_reopen(uuid)',
-      'payroll_match_line(uuid,uuid)','undo_bank_line(uuid)'] loop
+      'payroll_match_line(uuid,uuid)','payroll_unpaid()','undo_bank_line(uuid)'] loop
     execute 'revoke all on function public.' || f || ' from public, anon';
     execute 'grant execute on function public.' || f || ' to authenticated, service_role';
   end loop;

@@ -1,3 +1,4 @@
+import MyPay from './payroll/MyPay.jsx';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { TEAM_LABELS } from './UsersPanel.jsx';
@@ -232,6 +233,8 @@ export default function AccountPanel({ profile, onSaved }) {
               </div>
             </div>
           </div>
+
+          <MyPay profile={profile} />
 
           {/* Google connection (personal inbox + calendar) */}
           <div className="glass-card rounded-2xl overflow-hidden">

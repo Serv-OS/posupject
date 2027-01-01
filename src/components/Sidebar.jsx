@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { canSeePay } from '../lib/payRun.js';
 import { LogoLockup } from './ServOSLogo.jsx';
 import { getRunning, stopTimer, fmtClock } from '../lib/timer';
 import {
@@ -39,11 +40,11 @@ const CRM = [
   ['chat', 'Chat', MessageSquare], ['calendar', 'Meetings', Calendar],
 ];
 
-// A menu item's 4th field: a role it needs, or 'bank' for the bank feed,
-// which the owner switches on per person (profiles.bank_feed_access).
+// A menu item's 4th field: a role it needs, or 'bank' for the bank feed and
+// 'pay' for payroll, which the owner switches on per person in Users.
 export const needOk = (profile, need) => (need === 'bank'
   ? profile?.role === 'owner' || (profile?.role === 'editor' && !!profile?.bank_feed_access)
-  : profile?.role === need);
+  : need === 'pay' ? canSeePay(profile) : profile?.role === need);
 
 export const COLLAPSIBLE = [
   { id: 'crm', label: 'CRM', items: CRM },
@@ -56,6 +57,7 @@ export const COLLAPSIBLE = [
     ['money_home', 'Money home', LayoutDashboard], ['bank_feed', 'Banks and cards', Landmark, 'bank'],
     ['invoices', 'Sales invoices', Receipt], ['bills', 'Bills and receipts', Wallet],
     ['posup_account', 'POSUP account', ArrowLeftRight, 'bank'],
+    ['payroll', 'Payroll', UsersIcon, 'pay'],
     ['finance_reports', 'Reports', BarChart3], ['finance_categories', 'Money settings', Tags],
   ] },
   { id: 'delivery', label: 'Delivery', items: [

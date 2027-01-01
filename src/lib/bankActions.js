@@ -39,4 +39,5 @@ export async function matchLine(txn, type, id, meId) {
 export async function lineToAccount(txnId, accountId, remember = false) {
   must(await supabase.rpc('book_line_to_account', { p_txn: txnId, p_account: accountId, p_remember: !!remember }));
 }
+export async function matchPay(slipId, txnId) { must(await supabase.rpc('payroll_match_line', { p_slip: slipId, p_txn: txnId })); }
 export async function undoLine(txnId) { must(await supabase.rpc('undo_bank_line', { p_txn: txnId })); }

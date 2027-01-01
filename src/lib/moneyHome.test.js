@@ -63,3 +63,13 @@ it('trial balance adds both companies for one account', () => {
   const [tb] = trialBalance([{ id: 'a', code: '1' }, { id: 'b', code: '2' }], [{ account_id: 'a', currency: 'GBP', balance: 5 }, { account_id: 'a', currency: 'GBP', balance: 7 }, { account_id: 'b', currency: 'GBP', balance: -12 }]);
   expect(tb.rows).toHaveLength(2); expect(tb.balanced).toBe(true);
 });
+
+describe('pay leaving the bank', () => {
+  const line = { amount: -2014.44, currency: 'GBP', booking_date: '2027-01-26' }, pay = { slip_id: 's1', to_pay: 2014.44, payday: '2027-01-26' };
+  it('one payslip of that amount is offered', () => expect(explainLine(line, { pays: [pay] }).act).toEqual({ do: 'pay', id: 's1', label: 'Yes, pay' }));
+  it('two the same are left to a person, and a near miss is not pay', () => {
+    expect(explainLine(line, { pays: [pay, { ...pay, slip_id: 's2' }] }).act).toBe(null);
+    expect(explainLine({ ...line, amount: -2014 }, { pays: [pay] }).act).toBe(null);
+    expect(explainLine({ ...line, booking_date: '2027-03-26' }, { pays: [pay] }).act).toBe(null);
+  });
+});

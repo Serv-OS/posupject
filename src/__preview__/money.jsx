@@ -14,6 +14,10 @@ import WhatIOwePanel from '../components/finance/WhatIOwePanel.jsx';
 import ExpensesPanel from '../components/finance/ExpensesPanel.jsx';
 import VatReturnPanel from '../components/finance/VatReturnPanel.jsx';
 import CategoriesPanel from '../components/finance/CategoriesPanel.jsx';
+import { seedPayroll } from './payroll.js';
+import PayrollPanel from '../components/payroll/PayrollPanel.jsx';
+import MyPay from '../components/payroll/MyPay.jsx';
+import TimeOffView from '../components/staffing/TimeOffView.jsx';
 import RatesPanel from '../components/finance/RatesPanel.jsx';
 
 const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -69,19 +73,20 @@ export function seedMoney() {
     if (name === 'undo_bank_line' && t) { Object.assign(t, { reconciled: false, matched_type: null, matched_id: null, booked_by: null, auto_off: true }); return Promise.resolve({ data: null, error: null }); }
     return old(name, a);
   };
+  seedPayroll(day);
 }
 export default function MoneyPreview({ profile }) {
   const [view, setView] = useState('money_home');
   useEffect(() => { window.__go = setView; }, []);
   const nav = () => {};
   const tabs = (x) => <MoneyTabs view={view} onGo={setView} allow={(n) => needOk(profile, n)}>{x}</MoneyTabs>;
-  const S = { money_home: () => <MoneyHome profile={profile} onNavigate={nav} onGo={setView} />, posup_account: () => <PosupAccount onNavigate={nav} />, bank_feed: () => <BankFeedPanel profile={profile} onNavigate={nav} />,
+  const S = { payroll: () => <PayrollPanel profile={profile} onGo={setView} />, mypay: () => <div className="p-6 max-w-[720px]"><MyPay profile={profile} /></div>, timeoff: () => <TimeOffView profile={profile} />, money_home: () => <MoneyHome profile={profile} onNavigate={nav} onGo={setView} />, posup_account: () => <PosupAccount onNavigate={nav} />, bank_feed: () => <BankFeedPanel profile={profile} onNavigate={nav} />,
     bills: () => tabs(<BillsPanel profile={profile} onNavigate={nav} />), what_i_owe: () => tabs(<WhatIOwePanel profile={profile} onNavigate={nav} />), expenses: () => tabs(<ExpensesPanel profile={profile} onNavigate={nav} />), ledger: () => tabs(<LedgerPanel profile={profile} onNavigate={nav} />),
     finance_vat: () => tabs(<VatReturnPanel profile={profile} />), finance_reports: () => tabs(<div />), finance_categories: () => tabs(<CategoriesPanel profile={profile} />), finance_rates: () => tabs(<RatesPanel profile={profile} />) };
   return (
     <div className="flex h-screen" style={{ background: 'var(--scene-bg)' }}>
       <div className="hidden lg:block h-full"><Sidebar profile={profile} projects={[]} view={view} setView={setView} onNavigate={nav} /></div>
-      <main className={`flex-1 min-w-0 h-full overflow-hidden ${["money_home", "posup_account"].includes(view) ? "work" : ""}`}>{(S[view] || (() => <div className="p-10">{view}</div>))()}</main>
+      <main className={`flex-1 min-w-0 h-full overflow-hidden ${["money_home", "posup_account", "payroll"].includes(view) ? "work" : ""}`}>{(S[view] || (() => <div className="p-10">{view}</div>))()}</main>
       <MobileNav profile={profile} view={view} onGo={setView} />
     </div>
   );

@@ -226,7 +226,7 @@ export default function TimesheetsView({ profile }) {
                           <span className={`flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-lg ${
                             off.type === 'sick' ? 'bg-red-50 text-red-700' : 'bg-blue-50 text-blue-700'}`}>
                             {off.type === 'sick' ? <Ban size={12} /> : <Plane size={12} />}
-                            {off.type === 'sick' ? 'Sick' : 'Holiday'}
+                            {off.type === 'sick' ? 'Sick' : off.type === 'unpaid' ? 'Unpaid leave' : 'Holiday'}
                           </span>
                         )}
 
