@@ -10,6 +10,7 @@ import {
 } from './ui.jsx';
 import { weekColumns, rangeLabel, spanPercent, phaseSpans, addDays, startOfWeek } from '../../lib/planning';
 import { useStickyState } from '../../lib/stickyState';
+import { phaseState } from '../../lib/taskGrouping';
 import { useIsMobile } from '../../lib/useMedia';
 import SearchSelect from '../SearchSelect.jsx';
 
@@ -442,7 +443,7 @@ export default function ProjectDetail({ projectId, profile, onClose, onSelectTas
               {groups.filter(g => g.tasks.length || g.name).map((g) => {
                 const gd = g.tasks.filter(t => t.status === 'done').length;
                 const gb = g.tasks.filter(t => t.status === 'blocked').length;
-                const tone = g.tasks.length && gd === g.tasks.length ? 'primary' : gb || g.tasks.some(t => t.status === 'in_progress') ? 'amber' : gd ? 'primary' : undefined;
+                const ps = phaseState(g.tasks); const tone = ps.tone;
                 const dates = (() => {
                   const starts = g.tasks.map(t => t.start_date || String(t.created_at).slice(0, 10)).filter(Boolean).sort();
                   const ends = g.tasks.map(t => t.due_date).filter(Boolean).sort();
@@ -460,6 +461,7 @@ export default function ProjectDetail({ projectId, profile, onClose, onSelectTas
                       <div className="px-4 py-3 flex items-center gap-2.5 border-b" style={hair}>
                         <SectionLabel tone={tone} className="!text-[10px]">{g.label}</SectionLabel>
                         <Mono size={10}>{gd}/{g.tasks.length}</Mono>
+                        {ps.label && <MetaLabel tone={ps.tone || 'muted'} className="!text-[9px]">{ps.label}</MetaLabel>}
                         {dates && <span className="hidden lg:inline"><Mono size={10}>{dates}</Mono></span>}
                         {gb > 0 && <Mono size={10} tone="coral" bold className="ml-auto">{gb} blocked</Mono>}
                       </div>
@@ -722,7 +724,7 @@ function ProjectBoard({ groups, canWrite, drag, setDrag, onStatus, onOpen, nameO
       </div>
       {lanes.map(g => (
         <Card key={g.key} className="p-[14px] flex flex-col gap-2.5">
-          {g.label && <div className="flex items-center gap-2"><SectionLabel className="!text-[10px]">{g.label}</SectionLabel><Mono size={10}>{g.tasks.filter(t => t.status === 'done').length}/{g.tasks.length}</Mono></div>}
+          {g.label && <div className="flex items-center gap-2"><SectionLabel className="!text-[10px]">{g.label}</SectionLabel><Mono size={10}>{g.tasks.filter(t => t.status === 'done').length}/{g.tasks.length}</Mono>{(() => { const ps = phaseState(g.tasks); return ps.label ? <MetaLabel tone={ps.tone || 'muted'} className="!text-[9px]">{ps.label}</MetaLabel> : null; })()}</div>}
           <div className="grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
             {BOARD_COLS.map(([k]) => (
               <div key={k} onDragOver={e => { if (drag) e.preventDefault(); }} onDrop={() => { if (drag && drag.status !== k) onStatus(drag, k); setDrag(null); }}
