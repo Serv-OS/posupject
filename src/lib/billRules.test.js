@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanDoc, buildLines, madeOutTo, senderChecked, orderPaid, plan, isOurs } from '../../supabase/functions/_shared/billRules.ts';
+import { cleanDoc, buildLines, madeOutTo, senderChecked, orderPaid, plan, isOurs, dated, receiptsOnly } from '../../supabase/functions/_shared/billRules.ts';
 
 const GOOGLE = (rest) => [{ name: 'Authentication-Results', value: `mx.google.com; ${rest}` }];
 const inv = (o = {}) => cleanDoc({ kind: 'invoice', supplier: 'Northwind Kiosks Ltd', number: 'NW-500', bill_to: 'ServOS App Limited', issue_date: '2026-12-20', due_date: '2027-01-19', currency: 'GBP',
@@ -102,5 +102,39 @@ describe('reading', () => {
     expect(senderChecked('a@shop.test', GOOGLE('dkim=pass header.i=@notshop.test'))).toBe(false);
     expect(senderChecked('a@shop.test', [{ name: 'Authentication-Results', value: 'evil.test; dmarc=pass' }])).toBe(false);
     expect(senderChecked('a@shop.test', [])).toBe(false);
+  });
+});
+
+describe('top ups: a receipt and never an invoice', () => {
+  const top = (o = {}) => receipt({ supplier: 'Northwind', number: 'TX2', total: 40.06, paid_amount: 40.06, paid_on: '2026-12-31', ...o });
+  const first = bill({ supplier_ref: 'TX1', total: 40.06, amount_paid: 40.06, status: 'paid', paid_at: '2026-12-23', issue_date: '2026-12-23' });
+  it('asks the first time, then goes in by itself', () => {
+    expect(plan(top(), ctx({ hasFile: false, senders: [] })).auto).toBe(false);
+    expect(plan(top(), ctx({ hasFile: false })).auto).toBe(false);
+    expect(plan(top(), ctx({ hasFile: false, receiptsOnly: ['nw'] }))).toMatchObject({ do: 'bill', auto: true, bill: { supplier_ref: 'TX2', total: 40.06 } });
+    expect(plan(top({ number: null }), ctx({ hasFile: false, receiptsOnly: ['nw'] })).auto).toBe(false);
+  });
+  it('still asks when its figures disagree, and never lets an invoice off', () => {
+    expect(plan(top({ net: 30 }), ctx({ hasFile: false })).reasons.join()).toMatch(/do not add up/);
+    expect(plan(top({ lines: [{ name: 'Credit', qty: 1, unit_price: 30, amount: 30 }] }), ctx({ hasFile: false })).reasons.join()).toMatch(/do not add up/);
+    expect(plan(inv({ lines: [] }), ctx()).reasons.join()).toMatch(/do not add up/);
+  });
+  it('never swallows a second one of the same amount', () => {
+    expect(plan(top(), ctx({ hasFile: false, receiptsOnly: ['nw'], bills: [first] }))).toMatchObject({ do: 'bill', auto: false, why: expect.stringMatching(/Looks like BILL-7/) });
+  });
+  it('trusts receipts only from a supplier who sends nothing else', () => {
+    const r = (kind, status = 'booked', supplier_id = 'nw') => ({ supplier_id, status, data: { kind } });
+    expect(receiptsOnly([r('receipt'), r('receipt')])).toEqual(['nw']);
+    expect(receiptsOnly([r('receipt'), r('invoice', 'attached')])).toEqual([]);
+    expect(receiptsOnly([r('receipt', 'attached')])).toEqual([]);
+  });
+  it('uses the day it arrived when the receipt has no date, and never on an invoice', () => {
+    expect(dated(top({ paid_on: null }), '2026-12-31T11:24:40Z').paid_on).toBe('2026-12-31');
+    expect(dated(top(), '2027-01-05T00:00:00Z').paid_on).toBe('2026-12-31');
+    expect(dated(inv({ issue_date: null }), '2026-12-31T11:24:40Z').paid_on).toBe(null);
+  });
+  it('still joins a receipt to the bill it paid', () => {
+    expect(plan(top({ paid_on: '2026-12-24' }), ctx({ bills: [first] }))).toMatchObject({ do: 'attach', bill_id: 'b1' });
+    expect(plan(top({ number: 'TX1' }), ctx({ bills: [first] }))).toMatchObject({ do: 'attach', bill_id: 'b1' });
   });
 });

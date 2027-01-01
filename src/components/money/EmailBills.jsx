@@ -80,7 +80,7 @@ function CheckBill({ r, mail, onSaid }) {
     const bad = formProblem(x, kind);
     if (bad) { setErr(bad + '.'); return; }
     if (kind === 'pay') go('save', { action: 'pay', paid_from_id: f.paid_from_id }, `BILL-${mail.bills[r.plan.bill_id] || ''} marked as paid.`);
-    else go('save', { action: 'add', ...x }, (a) => `Added as BILL-${a.bill_number}.${f.remember ? ' The next one goes in by itself.' : ''}`);
+    else go('save', { action: 'add', ...x }, (a) => `Added as BILL-${a.bill_number}${a.more ? `, and ${a.more} more from them` : ''}.${f.remember ? ' The next one goes in by itself.' : ''}`);
   };
   const sources = mail.sources.filter(s => s.owner === 'posup' || (s.currency || 'GBP') === cur || d.card_last4);
   const reasons = r.plan?.reasons?.length ? r.plan.reasons : r.why ? [r.why] : [];

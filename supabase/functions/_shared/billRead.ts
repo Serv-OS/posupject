@@ -15,9 +15,9 @@ const TOOL = (cats: string[]) => ({
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: ["invoice", "order", "receipt", "credit", "other"], description: "invoice: a bill for something bought, paid or not, including a receipt that lists what was bought. order: an order confirmation, quote, estimate or proforma. receipt: only proof that a payment went through, with no list of what it bought. credit: a credit note or refund. other: anything else." },
+            kind: { type: "string", enum: ["invoice", "order", "receipt", "credit", "other"], description: "invoice: a bill for something bought, paid or not, including a receipt that lists what was bought. order: an order confirmation, quote, estimate or proforma. receipt: only proof that a payment went through, with no list of what it bought, such as an automatic top up or recharge of a balance. credit: a credit note or refund. other: anything else." },
             supplier: { type: ["string", "null"], description: "Who is selling, by their trading name. Not the payment company that sent the email (Stripe, Zoho, Paddle, PayPal)." },
-            number: { type: ["string", "null"], description: "The invoice number. For an order, the order or proforma number. For a receipt, the number of the invoice it names, or its own receipt number." },
+            number: { type: ["string", "null"], description: "The invoice number. For an order, the order or proforma number. For a receipt, the number of the invoice it names, or its own receipt, payment or transaction number." },
             order_number: { type: ["string", "null"], description: "On an invoice or receipt: the supplier's order number it is for, if shown." },
             bill_to: { type: ["string", "null"], description: "The company name it is made out to, exactly as written." },
             issue_date: { type: ["string", "null"], description: "YYYY-MM-DD. UK suppliers write day first, US suppliers month first." },
