@@ -24,6 +24,8 @@ import ReportingDashboard from '../components/crm/ReportingDashboard.jsx';
 import LocationDetail from '../components/crm/LocationDetail.jsx';
 import ExpensesPanel from '../components/finance/ExpensesPanel.jsx';
 import WhatIOwePanel from '../components/finance/WhatIOwePanel.jsx';
+import LedgerPanel from '../components/finance/LedgerPanel.jsx';
+import BillBuilder from '../components/finance/BillBuilder.jsx';
 import ProductsPanel from '../components/crm/ProductsPanel.jsx';
 import QuotesPanel from '../components/crm/QuotesPanel.jsx';
 import PublicQuote from '../components/PublicQuote.jsx';
@@ -475,6 +477,8 @@ function App() {
         {v === 'reporting' && <ReportingDashboard profile={P} onNavigate={nav} />}
         {v === 'expenses' && <ExpensesPanel profile={P} onNavigate={nav} />}
         {v === 'owe' && <WhatIOwePanel profile={P} onNavigate={nav} />}
+        {v === 'ledger' && <LedgerPanel profile={P} onNavigate={nav} />}
+        {v === 'bill' && <BillBuilder billId="b1" profile={P} onClose={nav} onNavigate={nav} />}
         {v === 'products' && <ProductsPanel profile={P} onNavigate={nav} />}
         {v === 'quotes' && <QuotesPanel profile={P} onNavigate={nav} onOpen={nav} />}
         {v === 'invoices' && <InvoicesPanel profile={P} onNavigate={nav} />}

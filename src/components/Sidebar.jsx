@@ -57,7 +57,7 @@ export const COLLAPSIBLE = [
     ['tickets', 'Tickets', Ticket], ['calls', 'Call Log', PhoneCall], ['forms', 'Forms', ClipboardList], ['templates', 'Templates', FileText],
   ] },
   { id: 'finance', label: 'Finance', items: [
-    ['bills', 'Bills', Wallet], ['expenses', 'Expenses', Receipt], ['what_i_owe', 'What I owe', Banknote],
+    ['bills', 'Bills', Wallet], ['expenses', 'Expenses', Receipt], ['what_i_owe', 'What I owe', Banknote], ['ledger', 'Books', BookOpen],
     ['bank_feed', 'Bank feed', Landmark, 'bank'],
     ['finance_categories', 'Categories', Tags], ['finance_rates', 'Tax rates', Percent],
     ['finance_vat', 'VAT & reports', FileText], ['finance_reports', 'Reports', BarChart3],

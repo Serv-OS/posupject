@@ -7,6 +7,8 @@ import { isUkVat } from '../../lib/branding.js';
 import { canDeleteBill, deleteBill, billLabel } from '../../lib/billOps.js';
 import AttachmentsCard from '../crm/AttachmentsCard.jsx';
 import SearchSelect from '../SearchSelect.jsx';
+import { accountLabel } from '../../lib/paidFrom.js';
+import { dayKey } from '../../lib/taskGrouping.js';
 
 const STATUS = ['draft', 'to_pay', 'partially_paid', 'paid', 'void'];
 const STATUS_LABEL = { draft: 'Draft', to_pay: 'To pay', partially_paid: 'Partially paid', paid: 'Paid', void: 'Void' };
@@ -26,11 +28,13 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
   // bill that is still to_pay in the database.
   const [savedStatus, setSavedStatus] = useState(null);
   const [newSup, setNewSup] = useState(null);   // the New supplier form, when open
+  const [sources, setSources] = useState([]);    // cards and banks a bill can be paid from (the books)
+  const [paying, setPaying] = useState(null);    // the Mark paid form, when open
   const canWrite = profile.role === 'owner' || profile.role === 'editor';
   const uk = isUkVat();
 
   const load = useCallback(async () => {
-    const [b, li, s, c, l, d, cat] = await Promise.all([
+    const [b, li, s, c, l, d, cat, pf] = await Promise.all([
       supabase.from('bills').select('*').eq('id', billId).single(),
       supabase.from('bill_line_items').select('*').eq('bill_id', billId).order('sort'),
       supabase.from('inv_suppliers').select('id, name, vat_number, default_category_id').order('name'),
@@ -38,10 +42,11 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
       supabase.from('locations').select('id, name, company_id, country').order('name'),
       supabase.from('deals').select('id, title, company_id').order('created_at', { ascending: false }).limit(500),
       supabase.from('expense_categories').select('id, label, default_tax_rate, reclaimable').eq('active', true).order('sort'),
+      supabase.from('ledger_accounts').select('id, code, name, owner, last4, currency, active').eq('is_paid_from', true).order('code'),
     ]);
     setBill(b.data); setSavedStatus(b.data?.status ?? null); setLines((li.data || []).map(x => ({ ...x })));
     setSuppliers(s.data || []); setCompanies(c.data || []); setLocations(l.data || []);
-    setDeals(d.data || []); setCategories(cat.data || []);
+    setDeals(d.data || []); setCategories(cat.data || []); setSources(pf.data || []);
   }, [billId]);
   useEffect(() => { load(); }, [load]);
 
@@ -131,7 +136,7 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
       vat_reclaimable: !!bill.vat_reclaimable, vat_reclaim_amount: reclaim,
       has_vat_invoice: !!bill.has_vat_invoice, supplier_vat_number: (bill.supplier_vat_number || '').trim() || null,
       amount_paid: Number(bill.amount_paid) || 0, paid_at: bill.paid_at || null,
-      payment_method: (bill.payment_method || '').trim() || null, payment_reference: (bill.payment_reference || '').trim() || null,
+      payment_method: (bill.payment_method || '').trim() || null, paid_from_id: bill.paid_from_id || null, payment_reference: (bill.payment_reference || '').trim() || null,
       notes: (bill.notes || '').trim() || null, updated_at: new Date().toISOString(), ...extra,
     };
     const { error } = await supabase.from('bills').update(patch).eq('id', billId);
@@ -152,9 +157,17 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
     return true;
   };
 
-  const markPaid = async () => {
-    await save({ status: 'paid', amount_paid: totals.gross, paid_at: new Date().toISOString() });
-    setBill(p => ({ ...p, status: 'paid', amount_paid: totals.gross, paid_at: new Date().toISOString() }));
+  // Mark paid asks where the money came from, so the books and the
+  // statement tick off know. The date defaults to today.
+  const markPaid = () => setPaying({ paid_from_id: bill.paid_from_id || '', date: dayKey(new Date()), amount: totals.gross });
+  const confirmPaid = async () => {
+    if (!paying.paid_from_id) { alert('Pick the card or bank it was paid from'); return; }
+    const amt = Number(paying.amount) || 0;
+    const status = amt + 0.005 >= totals.gross ? 'paid' : amt > 0 ? 'partially_paid' : bill.status;
+    const patch = { status, amount_paid: amt, paid_at: new Date(paying.date + 'T12:00:00').toISOString(), paid_from_id: paying.paid_from_id };
+    setBill(p => ({ ...p, ...patch }));
+    const ok = await save(patch);
+    if (ok) setPaying(null);
   };
 
   // Drafts only — anything raised is voided instead, so the record survives.
@@ -347,13 +360,39 @@ export default function BillBuilder({ billId, profile, onClose, onNavigate }) {
               <div className="grid grid-cols-2 gap-3">
                 <div><label className={label}>Amount paid {sym}</label><input type="number" className={input} value={bill.amount_paid || 0} onChange={e => set('amount_paid', e.target.value)} /></div>
                 <div><label className={label}>Paid date</label><input type="date" className={input} value={bill.paid_at ? bill.paid_at.slice(0, 10) : ''} onChange={e => set('paid_at', e.target.value || null)} /></div>
-                <div><label className={label}>Method</label><input className={input} value={bill.payment_method || ''} onChange={e => set('payment_method', e.target.value)} placeholder="bank / card" /></div>
+                <div><label className={label}>Paid from</label>
+                  <SearchSelect className={input} value={bill.paid_from_id || ''} onChange={e => set('paid_from_id', e.target.value || null)}>
+                    <option value="">Not set</option>
+                    {sources.filter(a => a.active || a.id === bill.paid_from_id).map(a => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+                  </SearchSelect>
+                  {bill.payment_method && !bill.paid_from_id && <div className="text-[10px] text-dim mt-1">Noted before as: {bill.payment_method}</div>}</div>
                 <div><label className={label}>Reference</label><input className={input} value={bill.payment_reference || ''} onChange={e => set('payment_reference', e.target.value)} /></div>
               </div>
             </div>
           </div>
         </div>
       </div>
+      {paying && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4" onClick={() => setPaying(null)}>
+          <div className="glass-card rounded-2xl w-full max-w-md p-5 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="text-base font-bold text-paper">Mark paid</div>
+            <div><label className={label}>Paid from</label>
+              <SearchSelect className={input} value={paying.paid_from_id} onChange={e => setPaying(p => ({ ...p, paid_from_id: e.target.value }))}>
+                <option value="">Pick the card or bank…</option>
+                {sources.filter(a => a.active).map(a => <option key={a.id} value={a.id}>{accountLabel(a)}</option>)}
+              </SearchSelect>
+              {!sources.length && <div className="text-xs text-muted mt-1">No cards or banks yet. Add them in Finance, Books, Paid from.</div>}</div>
+            <div className="grid grid-cols-2 gap-3">
+              <div><label className={label}>Paid on</label><input type="date" className={input} value={paying.date} onChange={e => setPaying(p => ({ ...p, date: e.target.value }))} /></div>
+              <div><label className={label}>Amount {sym}</label><input type="number" className={input} value={paying.amount} onChange={e => setPaying(p => ({ ...p, amount: e.target.value }))} /></div>
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button onClick={confirmPaid} disabled={saving} className="px-4 py-2 text-sm font-semibold rounded-xl bg-emerald-100 text-emerald-700 border border-emerald-200 hover:bg-emerald-200 disabled:opacity-50">Mark paid</button>
+              <button onClick={() => setPaying(null)} className="btn-ghost px-4 py-2 rounded-xl text-sm">Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

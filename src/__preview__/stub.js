@@ -57,6 +57,9 @@ const NOTIFS = [
   { id: 'n4', type: 'system', title: 'Weekly digest is ready', body: null, entity_type: null, link_id: null, read_at: ts(-2), created_at: ts(-2), recipient_id: ME },
 ];
 const BILLS = [
+  { id: 'bp1', bill_number: 4824, supplier: { name: 'Google' }, total: 120, amount_paid: 120, status: 'paid', currency: 'GBP', paid_at: ts(-5), paid_from_id: 'la-posup', reconciled_at: null, created_at: ts(-6) },
+  { id: 'bp2', bill_number: 4825, supplier: { name: 'Slack' }, total: 60, amount_paid: 60, status: 'paid', currency: 'GBP', paid_at: ts(-3), paid_from_id: 'la-monzo', reconciled_at: ts(-1), created_at: ts(-4) },
+  { id: 'bp3', bill_number: 4826, supplier: { name: 'Canva' }, total: 11.99, amount_paid: 11.99, status: 'paid', currency: 'GBP', paid_at: ts(-2), paid_from_id: null, created_at: ts(-2) },
   { id: 'b1', bill_number: 4821, supplier_id: 's1', supplier: { name: 'Lightspeed POS UK Ltd' }, total: 2480, amount_paid: 0, status: 'to_pay', due_date: d(-4), supplier_ref: 'INV-4821', cost_context: 'ongoing', created_at: ts(-20) },
   { id: 'b2', bill_number: 4822, supplier_id: 's2', supplier: { name: 'Adyen N.V.' }, total: 612.4, amount_paid: 0, status: 'to_pay', due_date: d(9), cost_context: 'ongoing', recurring_id: 'r1', created_at: ts(-10) },
   // A dollar bill: the list must total it apart from the pound ones and label it in its own money.
@@ -339,6 +342,25 @@ CREDIT_NOTE_LINES.push(
 const PAYMENT_ADJUSTMENTS = [];
 const SUPPORT_SETTINGS = [{ id: 1, business_name: 'ServOS', business_address: '1 Harness Street, Manchester M1 1AA', business_email: 'accounts@serv-os.app', business_phone: '0161 000 0000', logo_url: null, quote_accent: '#15C26A', invoice_terms: 'Payment within 14 days of the invoice date.' }];
 
+// The books (SQL 152): a POSUP card, ServOS Monzo, and the journals two paid bills post.
+const LEDGER_ACCOUNTS = [
+  { id: 'la-ap', code: '2100', name: 'Bills to pay', type: 'liability', system_key: 'payable', owner: 'servos', active: true },
+  { id: 'la-vat', code: '2201', name: 'VAT on purchases', type: 'asset', system_key: 'vat_input', owner: 'servos', active: true },
+  { id: 'la-monzo', code: '1200', name: 'Monzo ServOS', type: 'asset', subtype: 'bank', is_paid_from: true, owner: 'servos', currency: 'GBP', active: true },
+  { id: 'la-posup', code: '2301', name: 'POSUP Amex', type: 'liability', subtype: 'intercompany', is_paid_from: true, owner: 'posup', last4: '1004', currency: 'GBP', active: true },
+  { id: 'la-soft', code: '6010', name: 'Software', type: 'expense', owner: 'servos', active: true },
+  { id: 'la-none', code: '9999', name: 'Paid, account not set', type: 'liability', system_key: 'paid_from_unknown', owner: 'servos', active: true },
+];
+const LEDGER_BALANCES = [
+  { account_id: 'la-soft', currency: 'GBP', balance: 150 }, { account_id: 'la-vat', currency: 'GBP', balance: 30 },
+  { account_id: 'la-posup', currency: 'GBP', balance: -120 }, { account_id: 'la-monzo', currency: 'GBP', balance: -60 },
+];
+const JOURNALS = [
+  { id: 'j1', number: 1, date: d(-5), memo: 'Google #4824', source_type: 'bill', currency: 'GBP', lines: [
+    { id: 'jl1', account_id: 'la-soft', debit: 100, credit: 0, sort: 1 }, { id: 'jl2', account_id: 'la-vat', debit: 20, credit: 0, sort: 3 }, { id: 'jl3', account_id: 'la-ap', debit: 0, credit: 120, sort: 4 }] },
+  { id: 'j2', number: 2, date: d(-5), memo: 'Paid: Google #4824', source_type: 'bill_payment', currency: 'GBP', lines: [
+    { id: 'jl4', account_id: 'la-ap', debit: 120, credit: 0, sort: 1 }, { id: 'jl5', account_id: 'la-posup', debit: 0, credit: 120, sort: 2 }] },
+];
 export const TABLES = { project_templates: [{ id: 'tpl1', name: 'New template', description: 'ServOS onboarding' }],
   task_templates: [{ id: 'tt1', project_template_id: 'tpl1', title: 'Order hardware', description: null, priority: 'P2', parent_template_id: null, due_offset_days: 0, sort_order: 0 }],
   automations: [], gmail_connections_safe: [{ email: 'support@serv-os.app' }], user_integrations: [{ profile_id: ME, provider: 'google', email: 'peter@posup.co.uk' }], ticket_email_threads: [], processing_cost_templates: COST_TEMPLATES, monthly_volumes: [], deal_stage_weights: WEIGHTS, deal_trading: [
@@ -351,7 +373,7 @@ export const TABLES = { project_templates: [{ id: 'tpl1', name: 'New template', 
   ], location_modules: [], modules: [], feature_requests: [], profiles: MEMBERS, companies: COMPANIES, locations: LOCATIONS, deals: DEALS, crm_projects: PROJECTS, tasks: TASKS, work_items: WORK, tickets: TICKETS, onboardings: ONBOARDINGS, contacts: CONTACTS, associations: ASSOC, notifications: NOTIFS, bills: BILLS, quotes: QUOTES, quote_line_items: QLINES, products: PRODUCTS, product_bundle_items: BUNDLE_ROWS, product_notes: [{ product_id: 'pr5', notes: 'Order the bracket from Sunmi UK, 5 day lead time.' }], inv_serials: SERIALS, inv_movements: MOVEMENTS, inv_warehouses: [{ id: 'wh1', name: 'Barnsley store' }], inv_thresholds: [], crm_activities: ACTIVITIES, time_entries: TIME, expenses: [
     { id: 'ex1', expense_date: d(-2), description: 'Provo site visit, taxis', merchant: 'Uber', amount: 84.2, net: 84.2, vat_amount: 0, total: 84.2, currency: 'USD', status: 'submitted', company_id: 'c3', location_id: 'l2', created_by: ME, created_at: ts(-2) },
     { id: 'ex2', expense_date: d(-5), description: 'Train to Macclesfield', merchant: 'Northern', amount: 32.5, net: 32.5, vat_amount: 0, total: 32.5, currency: 'GBP', status: 'submitted', company_id: 'c2', location_id: 'l1', created_by: ME, created_at: ts(-5) },
-  ], bill_schedules: [], recurring_bills: [], suppliers: [{ id: 's1', name: 'Lightspeed POS UK Ltd' }, { id: 's2', name: 'Adyen N.V.' }, { id: 's3', name: 'Sumup Payments Ltd' }], expense_categories: [{ id: 'ec1', label: 'Software', active: true, sort: 1 }], attachments: [], processing_accounts: PROC_ACCOUNTS, processing_rates: PROC_RATES, leads: LEADS, stage_history: STAGE_HISTORY,
+  ], ledger_accounts: LEDGER_ACCOUNTS, ledger_balances: LEDGER_BALANCES, journals: JOURNALS, bill_schedules: [], recurring_bills: [], suppliers: [{ id: 's1', name: 'Lightspeed POS UK Ltd' }, { id: 's2', name: 'Adyen N.V.' }, { id: 's3', name: 'Sumup Payments Ltd' }], expense_categories: [{ id: 'ec1', label: 'Software', active: true, sort: 1 }], attachments: [], processing_accounts: PROC_ACCOUNTS, processing_rates: PROC_RATES, leads: LEADS, stage_history: STAGE_HISTORY,
   onboarding_form_requests: PACK_REQUESTS, onboarding_form_secure: PACK_SECURE,
   bank_connections: [{ id: 'bc1', reference: 'r1', institution_id: 'monzo', institution_name: 'Monzo Business', status: 'LN', last_synced_at: ts(0), created_at: ts(-1) }],
   bank_accounts: [{ id: 'ba1', connection_id: 'bc1', gc_account_id: 'acc_1', provider_account_id: 'acc_1', name: 'Monzo Business · POSUP', currency: 'GBP', balance: 12840.22, iban: '04-00-06 12345678', active: true, last_synced_at: ts(0) }],
