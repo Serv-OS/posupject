@@ -9,8 +9,8 @@ import { ChevronLeft, ChevronRight, Download, Check, AlertTriangle } from 'lucid
 // waiting for approval, shifts left running, entries that were auto-closed or
 // edited. A month is only "ready" when none of those are outstanding.
 //
-// It reports HOURS, not money. There are no pay rates anywhere in this CRM, so
-// inventing gross pay here would be a guess dressed up as a payslip.
+// It reports HOURS, not money. Pay is worked out in Payroll (Money), which only
+// the people the owner has chosen can open.
 
 const asHrs = (m) => `${Math.floor((m || 0) / 60)}h ${String(Math.round((m || 0) % 60)).padStart(2, '0')}m`;
 const dec = (m) => ((m || 0) / 60).toFixed(2);           // 7.50 — what payroll wants
@@ -42,7 +42,7 @@ const daysInMonth = (off, from, to) => {
     const dow = d.getDay();
     if (dow !== 0 && dow !== 6) n++;   // working days only
   }
-  return n;
+  return off.half_day ? n / 2 : n;
 };
 
 const esc = (v) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };

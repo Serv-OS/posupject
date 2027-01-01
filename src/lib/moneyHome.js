@@ -47,6 +47,10 @@ const near = (a, b) => Math.abs(r2(a - b)) <= 1;
  *  ctx: { invoices (open), paid (marked paid), linked (Set of invoice ids on a bank line), bills, expenses } */
 export function explainLine(t, ctx) {
   const amt = Number(t.amount), cur = ccy(t), same = (x) => ccy(x) === cur;
+  // Someone's pay leaving the bank. Two people on the same pay: a person picks.
+  const pays = amt < 0 && cur === 'GBP' ? (ctx.pays || []).filter(p => r2(-amt - Number(p.to_pay)) === 0 && Math.abs(Date.parse(t.booking_date) - Date.parse(p.payday)) <= 10 * 86400000) : [];
+  if (pays.length === 1) return { why: 'The same amount as an approved payslip.', act: { do: 'pay', id: pays[0].slip_id, label: 'Yes, pay' } };
+  if (pays.length > 1) return { why: 'More than one payslip is this amount. Match it in Payroll.', act: null };
   const open = (ctx.invoices || []).filter(same), paid = (ctx.paid || []).filter(x => same(x) && !ctx.linked?.has(x.id));
   const ai = t.ai_match;
   const inv = (i, isPaid) => {

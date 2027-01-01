@@ -40,31 +40,6 @@ export function timeOffOnDate(rows, userId, iso) {
   return rows.find(r => r.user_id === userId && r.start_date <= iso && r.end_date >= iso) || null;
 }
 
-// Whole-day count between two iso dates inclusive
-export function daysBetween(startIso, endIso) {
-  const s = new Date(startIso + 'T00:00:00'), e = new Date(endIso + 'T00:00:00');
-  return Math.max(1, Math.round((e - s) / 86400000) + 1);
-}
-
-// Leave balance for one user this year from their time_off rows (holiday only).
-export function leaveBalance(timeOffRows, userId, entitlement) {
-  const todayIso = isoDate(new Date());
-  // The comment above always said "this year"; the code counted every year it
-  // could see. Harmless while nothing in the past could be logged — but now
-  // that holiday CAN be backfilled, last year's fortnight must not drain this
-  // year's allowance. Scoped by the year the leave starts in.
-  const thisYear = todayIso.slice(0, 4);
-  let taken = 0, booked = 0;
-  for (const r of timeOffRows) {
-    if (r.user_id !== userId || r.type !== 'holiday' || r.status !== 'approved') continue;
-    if (String(r.start_date).slice(0, 4) !== thisYear) continue;
-    if (r.start_date <= todayIso) taken += Number(r.days || 0);
-    else booked += Number(r.days || 0);
-  }
-  const entitled = Number(entitlement ?? 28);
-  return { entitled, taken, booked, remaining: Math.max(0, entitled - taken - booked) };
-}
-
 // Is a person assignable to an area? (area allows their department, and they cover it)
 export function isAssignable(profile, area) {
   if (!area) return true;

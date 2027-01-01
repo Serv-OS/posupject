@@ -80,6 +80,13 @@ export default function UsersPanel({ profile }) {
     load();
   };
 
+  const changePayAccess = async (id, on) => {
+    if (on && !confirm('Let this person see and change everyone\'s pay?')) return;
+    const { error: err } = await supabase.from('profiles').update({ pay_access: on }).eq('id', id);
+    if (err) setError(err.message);
+    load();
+  };
+
   const changeRole = async (id, role) => {
     await supabase.from('profiles').update({ role }).eq('id', id);
     load();
@@ -255,6 +262,12 @@ export default function UsersPanel({ profile }) {
                     <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted cursor-pointer" title="Lets this person see and match the company bank feed">
                       <input type="checkbox" checked={!!u.bank_feed_access} onChange={e => changeBankAccess(u.id, e.target.checked)} />
                       Bank feed
+                    </label>
+                  )}
+                  {u.role === 'editor' && (
+                    <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted cursor-pointer" title="Lets this person see everyone's pay and run payroll">
+                      <input type="checkbox" checked={!!u.pay_access} onChange={e => changePayAccess(u.id, e.target.checked)} />
+                      Payroll
                     </label>
                   )}
                 </div>

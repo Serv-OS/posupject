@@ -244,7 +244,7 @@ function StaffRow({ p, days, todayIso, shiftsFor, areaById, timeOff, canWrite, s
             {off ? (
               <div className="h-full rounded-lg text-[10px] font-semibold flex items-center justify-center text-center px-1"
                 style={{ background: `repeating-linear-gradient(45deg, ${off.type === 'sick' ? '#fca5a5' : '#fcd34d'}33, ${off.type === 'sick' ? '#fca5a5' : '#fcd34d'}33 5px, transparent 5px, transparent 10px)`, color: off.type === 'sick' ? '#b91c1c' : '#92400e' }}>
-                {off.type === 'sick' ? 'Sick' : 'Holiday'}
+                {off.type === 'sick' ? 'Sick' : off.type === 'unpaid' ? 'Unpaid leave' : 'Holiday'}
               </div>
             ) : (
               <>

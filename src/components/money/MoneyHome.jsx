@@ -4,10 +4,11 @@ import { supabase } from '../../lib/supabase';
 import { PageTitle, Card, hair, SkeletonList } from '../crm/ui.jsx';
 import { fmtMoney } from '../../lib/money.js';
 import { dayKey } from '../../lib/taskGrouping.js';
-import { matchLine, lineToAccount, undoLine } from '../../lib/bankActions.js';
+import { matchLine, lineToAccount, undoLine, matchPay } from '../../lib/bankActions.js';
 import { ccy, companyOf, inCompany, sumBy, moneyText, signed, explainLine, paidNotSeen, doneGroups, bankTiles, posupNet, tidyName, day } from '../../lib/moneyHome.js';
 import { invoiceBalance } from '../../lib/bankRecon.js';
 import { canSeeBank } from '../finance/BankFeedPanel.jsx';
+import { canSeePay } from '../../lib/payRun.js';
 import { CompanyPick, SomethingElse, MoneyModal, useCompany, Line, Go, Plain } from './shared.jsx';
 import { useEmailBills, EmailBillRows, EmailBillModals, EmailBillCard } from './EmailBills.jsx';
 import { emailDone } from '../../lib/emailBills.js';
@@ -26,7 +27,7 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
   const [asking, setAsking] = useState(null);   // the line Something else is open for
   const [showLate, setShowLate] = useState(false);
   const [note, setNote] = useState(null);       // { text, undo }
-  const bank = canSeeBank(profile);
+  const bank = canSeeBank(profile), pay = bank && canSeePay(profile);
   const mail = useEmailBills(bank);
 
   const load = useCallback(async () => {
@@ -45,17 +46,18 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
       bank ? supabase.from('bank_transactions').select('*').eq('reconciled', true).order('booking_date', { ascending: false }).limit(1000) : none,
       bank ? supabase.from('card_payout_items').select('invoice_id') : none,
       bank ? supabase.from('ledger_errors').select('*') : none,
+      pay ? supabase.rpc('payroll_unpaid').then(x => ({ data: x.error ? [] : x.data })) : none,
     ]);
     const bad = r.find(x => x.error);
     if (bad) { setErr('Could not load everything. ' + bad.error.message); if (!d) setD({ failed: true }); return; }
-    const [cos, open, paid, bills, exps, regions, accounts, balances, bankAccounts, lines, done, items, errors] = r.map(x => x.data || []);
+    const [cos, open, paid, bills, exps, regions, accounts, balances, bankAccounts, lines, done, items, errors, pays] = r.map(x => x.data || []);
     const name = (x) => ({ ...x, company_name: x.company?.name });
     const sup = (x) => ({ ...x, supplier_name: x.supplier?.name || x.submitter?.display_name || x.description });
     setErr('');
     setD({ starts: Object.fromEntries(cos.map(c => [c.code, c.books_start])), open: open.map(name).filter(i => invoiceBalance(i) > 0), paid: paid.map(name), bills: bills.map(sup),
-      expenses: exps.filter(e => e.paid_by !== 'company_card').map(sup), regions, accounts, balances, bankAccounts, lines, done, errors,
+      expenses: exps.filter(e => e.paid_by !== 'company_card').map(sup), regions, accounts, balances, bankAccounts, lines, done, errors, pays,
       linked: new Set(done.filter(t => t.matched_type === 'invoice').map(t => t.matched_id)), payoutIds: new Set(items.map(i => i.invoice_id)) });
-  }, [bank]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [bank, pay]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [load]);
 
   const v = useMemo(() => {
@@ -64,7 +66,7 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
     const started = (t) => day(t.booking_date) >= (d.starts[companyOf(t)] || '');
     const balances = d.balances.filter(b => co === 'all' || b.company === co);
     const openBills = d.bills.filter(b => ['to_pay', 'partially_paid'].includes(b.status));
-    const ctx = { invoices: d.open, paid: d.paid, linked: d.linked, bills: openBills, expenses: d.expenses };
+    const ctx = { invoices: d.open, paid: d.paid, linked: d.linked, bills: openBills, expenses: d.expenses, pays: d.pays };
     const seen = paidNotSeen({ paid: d.paid.filter(mine), linked: d.linked, payoutIds: d.payoutIds, starts: d.starts, today });
     const posupIds = new Set(d.accounts.filter(a => a.owner === 'posup').map(a => a.id));
     const taxKeys = d.accounts.find(a => a.system_key === 'vat_output');
@@ -86,6 +88,7 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
     finally { setBusy(null); }
   };
   const press = (t, act) => {
+    if (act.do === 'pay') return run(t.id, () => matchPay(act.id, t.id), 'Pay matched.', t.id);
     if (act.do === 'match') return run(t.id, () => matchLine(t, act.type, act.id, profile.id), null, t.id);
     if (act.do === 'account') {
       const a = d.accounts.find(x => x.system_key === act.key);
@@ -194,10 +197,10 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
   );
 }
 
-function H({ children, count }) {
+export function H({ children, count }) {
   return <h2 className="text-[19px] font-bold text-paper mb-3 flex items-center gap-2.5">{children}{count > 0 && <span className="text-[13px] font-bold rounded-full px-2.5 py-0.5" style={{ background: 'rgb(var(--c-text))', color: 'var(--on-accent)' }}>{count}</span>}</h2>;
 }
-function Tile({ label, value, sub, tone, onClick }) {
+export function Tile({ label, value, sub, tone, onClick }) {
   const two = value.includes(' and ');
   return (
     <button onClick={onClick} className="text-left rounded-[16px] border p-4 lg:p-5 transition hover:brightness-[.99] min-w-0" style={{ background: 'var(--card-bg)', borderColor: 'var(--bdr)', boxShadow: 'var(--shadow-card)' }}>
@@ -208,7 +211,7 @@ function Tile({ label, value, sub, tone, onClick }) {
     </button>
   );
 }
-function Banner({ children, tone, onClose, action }) {
+export function Banner({ children, tone, onClose, action }) {
   return (
     <div role="status" className="rounded-[14px] border px-4 py-3 flex items-center gap-3 text-[15px] text-paper" style={{ background: tone === 'coral' ? 'rgb(var(--c-coral) / .1)' : 'rgb(var(--c-primary) / .12)', borderColor: tone === 'coral' ? 'rgb(var(--c-coral) / .3)' : 'rgb(var(--c-primary) / .35)' }}>
       <span className="flex-1">{children}</span>
