@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { TrendingUp, CreditCard, Receipt, Sparkles, Clock, CheckCircle2, AlertTriangle, HelpCircle, ArrowLeftRight, Landmark, ChevronRight } from 'lucide-react';
+import { TrendingUp, CreditCard, Receipt, Sparkles, Clock, CheckCircle2, AlertTriangle, HelpCircle, ArrowLeftRight, Landmark } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { PageTitle, Card, hair, SkeletonList } from '../crm/ui.jsx';
 import { fmtMoney } from '../../lib/money.js';
@@ -8,7 +8,9 @@ import { matchLine, lineToAccount, undoLine } from '../../lib/bankActions.js';
 import { ccy, companyOf, inCompany, sumBy, moneyText, signed, explainLine, paidNotSeen, doneGroups, bankTiles, posupNet, tidyName, day } from '../../lib/moneyHome.js';
 import { invoiceBalance } from '../../lib/bankRecon.js';
 import { canSeeBank } from '../finance/BankFeedPanel.jsx';
-import { CompanyPick, SomethingElse, MoneyModal, useCompany } from './shared.jsx';
+import { CompanyPick, SomethingElse, MoneyModal, useCompany, Line, Go, Plain } from './shared.jsx';
+import { useEmailBills, EmailBillRows, EmailBillModals, EmailBillCard } from './EmailBills.jsx';
+import { emailDone } from '../../lib/emailBills.js';
 
 const short = (d) => (d ? new Date(day(d) + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -25,6 +27,7 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
   const [showLate, setShowLate] = useState(false);
   const [note, setNote] = useState(null);       // { text, undo }
   const bank = canSeeBank(profile);
+  const mail = useEmailBills(bank);
 
   const load = useCallback(async () => {
     const none = Promise.resolve({ data: [] });
@@ -106,7 +109,9 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
   const wrap = (body) => <div className="h-full overflow-y-auto"><div className="max-w-[1180px] mx-auto px-4 lg:px-8 py-6 lg:py-8 space-y-7 pb-28 lg:pb-10">{head}{err && <Banner tone="coral" onClose={() => setErr('')}>{err}</Banner>}{body}</div></div>;
   if (!v) return wrap(d?.failed ? null : <SkeletonList rows={4} />);
 
-  const needs = v.lines.length + (v.late.length ? 1 : 0) + (v.vat ? 1 : 0) + (d.errors.length ? 1 : 0) + v.tiles.filter(t => !t.agrees).length;
+  const inMail = mail.rows.filter(r => inCompany(co)({ ledger_company: r.plan?.bill?.ledger_company, currency: r.data?.currency }));
+  const mailed = inMail.filter(r => r.status === 'waiting'), held = inMail.filter(r => r.status === 'held'), added = emailDone(inMail);
+  const needs = mailed.length + v.lines.length + (v.late.length ? 1 : 0) + (v.vat ? 1 : 0) + (d.errors.length ? 1 : 0) + v.tiles.filter(t => !t.agrees).length;
   const banks = v.tiles.filter(t => !t.card);
   const byCo = [['UK', 'GBP'], ['US', 'USD']].map(([k, c]) => ({ k, c, list: banks.filter(b => b.currency === c) })).filter(x => x.list.length);
   const posupIn = Object.values(v.posup).some(n => n > 0), posupOnlyBack = !posupIn && Object.values(v.posup).some(n => n < 0);
@@ -130,6 +135,7 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
         <H count={needs}>Needs you</H>
         <Card>
           {needs === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing needs you" sub={bank ? 'Every bank line is booked.' : 'Nothing to do here.'} />}
+          <EmailBillRows rows={mailed} mail={mail} />
           {v.lines.map(({ t, x }) => (
             <Line key={t.id} icon={ICON[t.ai_match?.kind] || (Number(t.amount) > 0 ? Receipt : x.act ? CreditCard : HelpCircle)} title={tidyName(t.payee || t.description)} ai={!!t.ai_match} sub={x.why}
               amount={signed(t.amount, ccy(t))} when={`${Number(t.amount) > 0 ? 'In' : 'Out'}, ${short(t.booking_date)}`}>
@@ -155,17 +161,22 @@ export default function MoneyHome({ profile, onNavigate, onGo }) {
             {v.toPay.length > 0 && <Line icon={Clock} tone={overdue.length ? 'warn' : 'wait'} title="Bills to pay" sub={overdue.length ? `${overdue.length} overdue` : next ? `${plural(v.toPay.length, 'bill')}, next due ${short(next)}` : plural(v.toPay.length, 'bill')} amount={moneyText(sumBy(v.toPay, b => b.total - (b.amount_paid || 0)))} onClick={() => onGo('what_i_owe')} />}
             {bank && v.fresh.length > 0 && <Line icon={Clock} tone="wait" title="On its way to the bank" sub={`${plural(v.fresh.length, 'invoice')} just paid`} amount={moneyText(sumBy(v.fresh, i => i.amount_paid || i.total))} />}
             {v.statement.length > 0 && <Line icon={Clock} tone="wait" title="Paid on POSUP cards" sub={`${plural(v.statement.length, 'bill')} booked. Waiting for the statement`} amount={moneyText(sumBy(v.statement, b => b.amount_paid))} onClick={() => onGo('posup_account')} />}
-            {!v.owed.length && !v.toPay.length && !v.statement.length && !(bank && v.fresh.length) && <Line icon={CheckCircle2} tone="ok" title="Nothing waiting" />}
+            {held.length > 0 && <Line icon={Clock} tone="wait" title="Orders from email" sub={`${plural(held.length, 'order')}, not a bill until it is paid or invoiced`} amount={moneyText(sumBy(held.map(h => h.data), h => h.total))} onClick={() => mail.setList('held')} />}
+            {!held.length && !v.owed.length && !v.toPay.length && !v.statement.length && !(bank && v.fresh.length) && <Line icon={CheckCircle2} tone="ok" title="Nothing waiting" />}
           </Card>
         </section>
         {bank && <section>
           <H>Done for you</H>
           <Card>
             {v.done.map(g => <Line key={g.title} icon={CheckCircle2} tone="ok" title={g.title} sub={g.sub} amount={moneyText(g.money)} when={`Last ${short(g.last)}`} onClick={() => onGo('bank_feed')} />)}
-            {!v.done.length && <Line icon={Sparkles} title="Nothing yet" sub="Exact payments are matched here without you, every half hour." />}
+            {added.n > 0 && <Line icon={CheckCircle2} tone="ok" title={`${plural(added.n, 'bill')} added from email`} sub={added.names} amount={moneyText(added.money)} when={`Last ${short(added.last)}`} onClick={() => mail.setList('done')} />}
+            {!v.done.length && !added.n && <Line icon={Sparkles} title="Nothing yet" sub="Exact payments are matched here without you, every half hour." />}
           </Card>
         </section>}
       </div>
+
+      {bank && <EmailBillCard profile={profile} mail={mail} />}
+      <EmailBillModals mail={mail} onNavigate={onNavigate} onSaid={async (text) => { setNote({ text }); await load(); }} />
 
       {asking && <SomethingElse t={asking} accounts={d.accounts} onClose={() => setAsking(null)} onFind={() => openFeed(asking)} onBill={() => openFeed(asking)}
         onPick={async (id, keep) => { const t = asking; if (await run(t.id, () => lineToAccount(t.id, id, keep), `Booked to ${d.accounts.find(a => a.id === id)?.name}.`, t.id)) setAsking(null); }} />}
@@ -196,27 +207,6 @@ function Tile({ label, value, sub, tone, onClick }) {
         {tone === 'ok' && <CheckCircle2 size={14} />}{tone === 'bad' && <AlertTriangle size={14} />}{sub}</div>
     </button>
   );
-}
-const TONE = { ok: 'rgb(var(--c-primary-deep))', warn: 'rgb(var(--c-amber-deep))', wait: 'rgb(var(--c-amber-deep))' };
-function Line({ icon: Icon, tone, title, sub, ai, amount, when, children, onClick }) {
-  const body = (
-    <>
-      <span className="w-10 h-10 rounded-[11px] flex items-center justify-center shrink-0" style={{ background: 'var(--ink-soft)', color: TONE[tone] || 'rgb(var(--c-text))' }}><Icon size={19} strokeWidth={1.9} /></span>
-      <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper leading-snug">{title}</span>
-        {sub && <span className="block text-[14px] text-muted leading-snug mt-0.5">{ai && <Sparkles size={13} className="text-uv inline -mt-0.5 mr-1" aria-label="AI" />}{sub}</span>}</span>
-      {amount && <span className="text-right shrink-0"><span className="block text-[16px] font-semibold text-paper tabular-nums">{amount}</span>{when && <span className="block text-[13px] text-dim">{when}</span>}</span>}
-      {onClick && <ChevronRight size={17} className="text-dim shrink-0" />}
-    </>
-  );
-  const cls = 'w-full px-4 lg:px-5 py-4 flex items-center gap-x-3 sm:gap-x-4 gap-y-3 max-sm:!flex-wrap border-b last:border-0 text-left';
-  if (onClick) return <button onClick={onClick} className={`${cls.replace('max-sm:!flex-wrap ', '')} hover:bg-card transition`} style={hair}>{body}</button>;
-  return <div className={cls} style={hair}>{body}{children && <span className="flex gap-2 w-full sm:w-auto pl-[52px] max-sm:pt-3 sm:pl-0 shrink-0 flex-wrap">{children}</span>}</div>;
-}
-function Go({ children, onClick, disabled }) {
-  return <button onClick={onClick} disabled={disabled} className="min-h-[42px] px-4 rounded-[10px] text-[14px] font-semibold disabled:opacity-50 transition hover:brightness-105" style={{ background: 'rgb(var(--c-primary))', color: 'rgb(var(--c-ink))' }}>{children}</button>;
-}
-function Plain({ children, onClick, disabled }) {
-  return <button onClick={onClick} disabled={disabled} className="min-h-[42px] px-4 rounded-[10px] border text-[14px] font-semibold text-paper disabled:opacity-50 transition hover:bg-card" style={{ borderColor: 'rgb(var(--c-text) / .18)', background: 'var(--surface-solid)' }}>{children}</button>;
 }
 function Banner({ children, tone, onClose, action }) {
   return (

@@ -97,3 +97,15 @@ describe('a run', () => {
     expect(await bookInvoice(db, { id: 'b', amount: 1 }, { id: 'p1', status: 'paid' }, { by: 'ai' })).toMatchObject({ ok: false, reason: 'already_linked' });
   });
 });
+
+describe('a bill already marked paid from its emailed receipt', () => {
+  const b = (o = {}) => ({ id: 'b9', bill_number: 9, supplier_name: 'Cloud Hosting', total: 1200, amount_paid: 1200, currency: 'GBP', bank_account_id: 'brex', paid_at: '2026-12-15', ...o });
+  const t = (o = {}) => line(-1200, 'CLOUD HOSTING INC', '', { account_id: 'brex', booking_date: '2026-12-16', ...o });
+  it('links the bank line, whatever the size, and pays nothing twice', () => expect(decide(t(), ctx({ paidBills: [b()] }))).toMatchObject({ type: 'bill_paid', id: 'b9' }));
+  it('only from the same account, in the same week, and when one fits', () => {
+    expect(decide(t({ account_id: 'monzo' }), ctx({ paidBills: [b()] }))).toBe(null);
+    expect(decide(t({ booking_date: '2027-01-15' }), ctx({ paidBills: [b()] }))).toBe(null);
+    expect(decide(t(), ctx({ paidBills: [b(), b({ id: 'b10' })] }))).toBe(null);
+    expect(decide(t(), ctx({ paidBills: [b()], bills: [b({ id: 'b11', amount_paid: 0 })] }))).toBe(null);
+  });
+});

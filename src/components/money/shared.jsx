@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, Search, ChevronRight } from 'lucide-react';
+import { X, Search, ChevronRight, Sparkles } from 'lucide-react';
 import { Segmented, Card, hair } from '../crm/ui.jsx';
 import { useStickyState } from '../../lib/stickyState';
 import { LINE_KINDS, signed, tidyName } from '../../lib/moneyHome.js';
@@ -59,4 +59,27 @@ export function SomethingElse({ t, accounts, onClose, onPick, onFind, onBill }) 
         <span>Always do this for {tidyName(t.payee)}<span className="block text-[13px] text-muted">Our own accounts and accounts you pick here, under 1,000. Investment, loans, tax and POSUP always ask.</span></span></label>}
     </MoneyModal>
   );
+}
+
+/* The rows and buttons of Money home. */
+const TONE = { ok: 'rgb(var(--c-primary-deep))', warn: 'rgb(var(--c-amber-deep))', wait: 'rgb(var(--c-amber-deep))' };
+export function Line({ icon: Icon, tone, title, sub, ai, amount, when, children, onClick }) {
+  const body = (
+    <>
+      <span className="w-10 h-10 rounded-[11px] flex items-center justify-center shrink-0" style={{ background: 'var(--ink-soft)', color: TONE[tone] || 'rgb(var(--c-text))' }}><Icon size={19} strokeWidth={1.9} /></span>
+      <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper leading-snug">{title}</span>
+        {sub && <span className="block text-[14px] text-muted leading-snug mt-0.5">{ai && <Sparkles size={13} className="text-uv inline -mt-0.5 mr-1" aria-label="AI" />}{sub}</span>}</span>
+      {amount && <span className="text-right shrink-0"><span className="block text-[16px] font-semibold text-paper tabular-nums">{amount}</span>{when && <span className="block text-[13px] text-dim">{when}</span>}</span>}
+      {onClick && <ChevronRight size={17} className="text-dim shrink-0" />}
+    </>
+  );
+  const cls = 'w-full px-4 lg:px-5 py-4 flex items-center gap-x-3 sm:gap-x-4 gap-y-3 max-sm:!flex-wrap border-b last:border-0 text-left';
+  if (onClick) return <button onClick={onClick} className={`${cls.replace('max-sm:!flex-wrap ', '')} hover:bg-card transition`} style={hair}>{body}</button>;
+  return <div className={cls} style={hair}>{body}{children && <span className="flex gap-2 w-full sm:w-auto pl-[52px] max-sm:pt-3 sm:pl-0 shrink-0 flex-wrap">{children}</span>}</div>;
+}
+export function Go({ children, onClick, disabled }) {
+  return <button onClick={onClick} disabled={disabled} className="min-h-[42px] px-4 rounded-[10px] text-[14px] font-semibold disabled:opacity-50 transition hover:brightness-105" style={{ background: 'rgb(var(--c-primary))', color: 'rgb(var(--c-ink))' }}>{children}</button>;
+}
+export function Plain({ children, onClick, disabled }) {
+  return <button onClick={onClick} disabled={disabled} className="min-h-[42px] px-4 rounded-[10px] border text-[14px] font-semibold text-paper disabled:opacity-50 transition hover:bg-card" style={{ borderColor: 'rgb(var(--c-text) / .18)', background: 'var(--surface-solid)' }}>{children}</button>;
 }

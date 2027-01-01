@@ -133,18 +133,19 @@ function useNavCounts(profile, view) {
     let dead = false;
     const load = async () => {
       const todayKey = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-      const [w, t, p, m] = await Promise.all([
+      const [w, t, p, m, e] = await Promise.all([
         supabase.from('work_items').select('due_at, status').eq('owner_id', profile.id).neq('status', 'done').not('due_at', 'is', null),
         supabase.from('tasks').select('id', { count: 'exact', head: true }).neq('status', 'done').is('parent_task_id', null),
         supabase.from('crm_projects').select('id', { count: 'exact', head: true }).eq('status', 'active'),
         // Bank lines waiting for a person, since the books started. People without bank access get none.
         needOk(profile, 'bank') ? supabase.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('reconciled', false).neq('status', 'pending').gte('booking_date', '2026-12-01') : { count: 0 },
+        needOk(profile, 'bank') ? supabase.from('bill_inbox').select('id', { count: 'exact', head: true }).eq('status', 'waiting') : { count: 0 },
       ]);
       if (dead) return;
       const rows = w.data || [];
       const late = rows.filter(r => String(r.due_at).slice(0, 10) < todayKey).length;
       const due = rows.filter(r => String(r.due_at).slice(0, 10) === todayKey).length;
-      setC({ today: late + due, late, tasks: t.count || 0, projects: p.count || 0, money: m.count || 0 });
+      setC({ today: late + due, late, tasks: t.count || 0, projects: p.count || 0, money: (m.count || 0) + (e.count || 0) });
     };
     load();
     const id = setInterval(load, 60_000);
