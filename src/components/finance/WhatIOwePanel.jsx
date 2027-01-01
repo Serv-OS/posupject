@@ -59,7 +59,7 @@ export default function WhatIOwePanel({ profile, onNavigate }) {
       <div className="px-6 py-5 border-b border-bdr flex items-center gap-2.5">
         <Banknote size={20} className="text-ember" />
         <div>
-          <div className="text-xl font-bold text-paper">What I owe</div>
+          <div className="text-xl font-bold text-paper">What we owe</div>
           <div className="text-xs text-muted">Outstanding supplier bills, by age</div>
         </div>
         <div className="ml-auto text-right">

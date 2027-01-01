@@ -10,7 +10,14 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 export function trialBalance(accounts = [], balances = []) {
   const byId = new Map(accounts.map(a => [a.id, a]));
   const cur = {};
+  // One row per account: ServOS UK and ServOS US can both use the same account.
+  const sums = new Map();
   for (const b of balances) {
+    const k = `${b.account_id}|${b.currency}`;
+    const x = sums.get(k) || { account_id: b.account_id, currency: b.currency, balance: 0 };
+    x.balance = r2(x.balance + (Number(b.balance) || 0)); sums.set(k, x);
+  }
+  for (const b of sums.values()) {
     const a = byId.get(b.account_id); if (!a) continue;
     const v = r2(b.balance); if (!v) continue;
     (cur[b.currency] ||= []).push({ account: a, debit: v > 0 ? v : 0, credit: v < 0 ? -v : 0 });

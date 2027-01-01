@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Home, MapPin, Mail, LayoutGrid, Search, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
-import { CORE, COLLAPSIBLE } from './Sidebar.jsx';
+import { CORE, COLLAPSIBLE, SUBPAGES, needOk } from './Sidebar.jsx';
 import { useStickyState } from '../lib/stickyState';
 
 // Mobile information architecture (screens 15–16).
@@ -14,14 +14,15 @@ import { useStickyState } from '../lib/stickyState';
 
 const TABS = [['today', 'Today', Home], ['locations', 'Sites', MapPin], ['inbox', 'Inbox', Mail], ['__more', 'More', LayoutGrid]];
 const SEED_BY_ROLE = {
-  owner:  ['tickets', 'onboarding', 'calls', 'invoices', 'companies', 'finance_reports'],
+  owner:  ['tickets', 'onboarding', 'calls', 'invoices', 'companies', 'money_home'],
   editor: ['tickets', 'onboarding', 'calls', 'companies', 'contacts', 'projects'],
   viewer: ['tickets', 'companies', 'contacts', 'calendar'],
 };
 
 export function allDestinations() {
   const out = CORE.map(([key, label, Icon]) => ({ key, label, Icon, group: 'Work' }));
-  for (const g of COLLAPSIBLE) for (const [key, label, Icon] of g.items) out.push({ key, label, Icon, group: g.label });
+  for (const g of COLLAPSIBLE) for (const [key, label, Icon, need] of g.items) out.push({ key, label, Icon, group: g.label, need });
+  for (const [key, label, Icon, need] of SUBPAGES) out.push({ key, label, Icon, group: 'Money', need });
   return out;
 }
 
@@ -33,9 +34,9 @@ export default function MobileNav({ profile, view, onGo }) {
   const [recents, setRecents] = useStickyState(`nav.recents.${profile?.id || 'anon'}`, []);
   const [openSection, setOpenSection] = useState(null);
 
-  const all = useMemo(allDestinations, []);
+  const all = useMemo(() => allDestinations().filter(d => !d.need || needOk(profile, d.need)), [profile?.role, profile?.bank_feed_access]); // eslint-disable-line react-hooks/exhaustive-deps
   const byKey = useMemo(() => Object.fromEntries(all.map(d => [d.key, d])), [all]);
-  const sections = useMemo(() => COLLAPSIBLE.map(g => ({ id: g.id, label: g.label, items: g.items.filter(([, , , need]) => !need || profile?.role === need), sample: g.items.slice(0, 3).map(i => i[1]).join(', ') })), [profile?.role]);
+  const sections = useMemo(() => COLLAPSIBLE.map(g => ({ id: g.id, label: g.label, items: g.items.filter(([, , , need]) => !need || needOk(profile, need)), sample: g.items.slice(0, 3).map(i => i[1]).join(', ') })), [profile?.role, profile?.bank_feed_access]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The Inbox badge: notifications you have not read.
   useEffect(() => {

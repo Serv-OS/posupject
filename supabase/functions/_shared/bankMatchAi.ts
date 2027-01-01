@@ -5,8 +5,10 @@
 // expenses and the other unmatched lines (for refunds), and stores its best
 // guess on bank_transactions.ai_match:
 //   { kind, target_id, confidence, reason, person_id?, category_id? }
-// kind: invoice | bill | expense | refund | company_card | new_bill | new_invoice | ignore | none
-// It only suggests. Nothing is booked until a person presses the button.
+// kind: invoice | bill | expense | refund | company_card | new_bill | new_invoice
+//       | investment | loan | tax | posup | transfer | none
+// It only suggests. What is booked without a person is decided by the fixed
+// rules in autoBook.ts, never by this answer.
 // Uses the key and model already saved in ai_settings (the CRM's AI settings).
 
 type Obj = Record<string, any>;
@@ -26,8 +28,8 @@ const TOOL = {
           type: "object",
           properties: {
             txn_id: { type: "string" },
-            kind: { type: "string", enum: ["invoice", "bill", "expense", "refund", "company_card", "new_bill", "new_invoice", "ignore", "none"] },
-            target_id: { type: ["string", "null"], description: "id of the invoice, bill, expense or the other bank line (for refund). null for new_*, company_card, ignore, none." },
+            kind: { type: "string", enum: ["invoice", "bill", "expense", "refund", "company_card", "new_bill", "new_invoice", "investment", "loan", "tax", "posup", "transfer", "none"] },
+            target_id: { type: ["string", "null"], description: "id of the invoice, bill, expense or the other bank line (for refund). null for every other kind." },
             confidence: { type: "number", description: "0 to 1" },
             reason: { type: "string", description: "One short sentence a finance person can check, e.g. 'Reference says INV-1021 and the amount equals what is owed.'" },
             person_id: { type: ["string", "null"], description: "For company_card: the team member who most likely made the purchase, if the history shows one." },
@@ -41,7 +43,12 @@ const TOOL = {
   },
 };
 
-const SYSTEM = `You reconcile a UK company's business bank account (POSUP, a restaurant till and payments company) against its CRM.
+// Lines answered by an older set of rules are asked once more.
+const RULES = 2;
+
+const SYSTEM = `You reconcile the business bank accounts of ServOS, a hospitality software company, against its CRM.
+ServOS is two companies: ServOS UK (SERVOS APP LIMITED, pounds, Monzo) and ServOS US (ServOS App Inc, dollars, Brex).
+POSUP (POSUP Limited) is a separate, linked company with the same founder. Money to or from POSUP is not a sale or a cost.
 For every bank line, choose the single most likely explanation:
 - invoice: money IN that pays one of the open invoices, OR is the payment for an invoice ALREADY MARKED PAID (the second list: staff often mark invoices paid by hand before the bank line is matched; then the bank line just links to it). A reference that is an invoice number, with the same amount, is a very strong sign. Prefer this over new_invoice whenever such an invoice exists. Look for the invoice number in the reference (INV-1021, 1021), the amount equalling what is still owed, and the payer name resembling the customer (a director's personal name or a trading name often differs from the company name).
 - bill: money OUT that pays one of the open supplier bills.
@@ -50,7 +57,11 @@ For every bank line, choose the single most likely explanation:
 - company_card: a card purchase by a team member that needs a receipt raising as an expense (fuel, parking, food on the road, tools). Say who, if earlier lines show a pattern; otherwise person_id null.
 - new_bill: a supplier payment or subscription with no bill yet (software, rent, utilities, phone).
 - new_invoice: money IN from a customer with no matching invoice.
-- ignore: a transfer between the company's own accounts or pots, or anything that needs no booking.
+- investment: money IN from an investor or shareholder (friends and family round, SAFE, share purchase, a person's trust or fund). Never new_invoice.
+- loan: money borrowed or paid back, not a sale or a cost.
+- tax: money to or from a tax office (HMRC, IRS, a US state).
+- posup: money moving between ServOS and POSUP.
+- transfer: money moving between ServOS's own accounts or pots.
 - none: genuinely unclear.
 Never invent ids: target_id, person_id and category_id must come from the lists given. Amounts must agree to the penny for invoice, bill and expense unless the reference clearly names the document (then it is a part payment, say so). Be honest about confidence.
 The company banks in pounds (UK) and dollars (US). Only match a line to a document or line in the SAME currency.`;
@@ -59,11 +70,11 @@ export async function aiMatch(admin: any, opts: { txnIds?: string[]; limit?: num
   const { data: cfg } = await admin.from("ai_settings").select("api_key, model, enabled").eq("id", 1).maybeSingle();
   if (!cfg?.enabled || !cfg?.api_key) return { checked: 0, error: "AI is not set up (Settings, AI)." };
 
-  let q = admin.from("bank_transactions").select("id, booking_date, amount, currency, payee, description, status")
-    .eq("reconciled", false).order("booking_date", { ascending: false }).limit(opts.limit || 40);
+  let q = admin.from("bank_transactions").select("id, booking_date, amount, currency, payee, description, status, ai_match")
+    .eq("reconciled", false).order("booking_date", { ascending: false }).limit(500);
   if (opts.txnIds?.length) q = q.in("id", opts.txnIds);
-  else q = q.is("ai_checked_at", null);
-  const { data: txns } = await q;
+  const { data: rows } = await q;
+  const txns = (rows || []).filter((t: Obj) => opts.txnIds?.length || t.ai_match?.v !== RULES).slice(0, opts.limit || 40);
   if (!txns?.length) return { checked: 0 };
 
   const [inv, bills, exps, people, cats, others, paidInv, linked] = await Promise.all([
@@ -131,12 +142,12 @@ export async function aiMatch(admin: any, opts: { txnIds?: string[]; limit?: num
     const needsTarget = ["invoice", "bill", "expense", "refund"].includes(m?.kind);
     const ok = m && (!needsTarget || (m.target_id && known.get(m.target_id) === (t.currency || "GBP") && m.target_id !== t.id));
     const ai = ok ? {
-      kind: m.kind, target_id: needsTarget ? m.target_id : null,
+      v: RULES, kind: m.kind, target_id: needsTarget ? m.target_id : null,
       confidence: Math.max(0, Math.min(1, Number(m.confidence) || 0)),
       reason: String(m.reason || "").slice(0, 300),
       person_id: m.person_id && peopleIds.has(m.person_id) ? m.person_id : null,
       category_id: m.category_id && catIds.has(m.category_id) ? m.category_id : null,
-    } : null;
+    } : { v: RULES, kind: "none", target_id: null, confidence: 0, reason: "Nothing in the CRM clearly fits this." };
     await admin.from("bank_transactions").update({ ai_match: ai, ai_checked_at: now }).eq("id", t.id);
   }
   return { checked: txns.length };

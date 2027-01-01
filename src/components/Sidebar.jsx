@@ -8,7 +8,7 @@ import {
   Bug, Star, BookOpen, List, Layout, Layers, Package, ChevronRight, Plus, Mail, Calendar, MessageSquare, Clock, Plane, CreditCard, Receipt, TrendingUp,
   Warehouse, Boxes, PackagePlus, PackageMinus, ShoppingCart, ClipboardCheck, Truck, Factory,
   Settings as SettingsIcon, Users as UsersIcon, FileSignature, PhoneCall, Wallet, Tags, Percent, Landmark,
-  Search, PanelLeftClose, PanelLeftOpen, Pin, History, CalendarCheck, GanttChart, KanbanSquare, CalendarDays,
+  ArrowLeftRight, LayoutDashboard, Search, PanelLeftClose, PanelLeftOpen, Pin, History, CalendarCheck, GanttChart, KanbanSquare, CalendarDays,
 } from 'lucide-react';
 
 // The sidebar from the spec (screen 01): a WORK group at the top — Today with a
@@ -48,19 +48,21 @@ export const needOk = (profile, need) => (need === 'bank'
 export const COLLAPSIBLE = [
   { id: 'crm', label: 'CRM', items: CRM },
   { id: 'sales', label: 'Sales', items: [
-    ['processing', 'Card Processing', CreditCard], ['quotes', 'Quotes', FileSignature], ['invoices', 'Invoices', Receipt],
+    ['processing', 'Card Processing', CreditCard], ['quotes', 'Quotes', FileSignature],
+  ] },
+  // Everything about money in one place (Peter, 1 Jan 2027). The screens behind
+  // each item are tabs of it: see MONEY_TABS and SUBPAGES.
+  { id: 'money', label: 'Money', items: [
+    ['money_home', 'Money home', LayoutDashboard], ['bank_feed', 'Banks and cards', Landmark, 'bank'],
+    ['invoices', 'Sales invoices', Receipt], ['bills', 'Bills and receipts', Wallet],
+    ['posup_account', 'POSUP account', ArrowLeftRight, 'bank'],
+    ['finance_reports', 'Reports', BarChart3], ['finance_categories', 'Money settings', Tags],
   ] },
   { id: 'delivery', label: 'Delivery', items: [
     ['onboarding', 'Onboarding', Rocket], ['mywork', 'My Work (old)', Home],
   ] },
   { id: 'support', label: 'Support', items: [
     ['tickets', 'Tickets', Ticket], ['calls', 'Call Log', PhoneCall], ['forms', 'Forms', ClipboardList], ['templates', 'Templates', FileText],
-  ] },
-  { id: 'finance', label: 'Finance', items: [
-    ['bills', 'Bills', Wallet], ['expenses', 'Expenses', Receipt], ['what_i_owe', 'What I owe', Banknote], ['ledger', 'Books', BookOpen],
-    ['bank_feed', 'Bank feed', Landmark, 'bank'],
-    ['finance_categories', 'Categories', Tags], ['finance_rates', 'Tax rates', Percent],
-    ['finance_vat', 'VAT & reports', FileText], ['finance_reports', 'Reports', BarChart3],
   ] },
   { id: 'inventory', label: 'Inventory', items: [
     ['inv_dashboard', 'Dashboard', Warehouse], ['products', 'Products', Box], ['inv_stock', 'Stock', Boxes],
@@ -81,6 +83,14 @@ export const COLLAPSIBLE = [
   ] },
 ];
 
+// Screens that are a tab of a menu item. Not in the menu, but search, pins and
+// old links still find them.
+export const SUBPAGES = [
+  ['expenses', 'Staff expenses', Receipt, null, 'bills'], ['what_i_owe', 'What we owe', Banknote, null, 'bills'],
+  ['finance_vat', 'VAT', FileText, null, 'finance_reports'], ['ledger', 'The books', BookOpen, 'bank', 'finance_reports'],
+  ['finance_rates', 'Tax rates', Percent, null, 'finance_categories'],
+];
+
 // Configured, not visited: templates sit next to Settings.
 const FOOTER_NAV = [['project_templates', 'Project templates', Layers], ['account', 'My Account', User], ['settings', 'Settings', SettingsIcon]];
 
@@ -93,14 +103,16 @@ const ACTIVE_MAP = {
   onboarding_detail: 'onboarding', project_detail: 'projects', task_detail: 'tasks',
   ticket_detail: 'tickets', form_detail: 'forms', feature_request_detail: 'feature_requests',
   release_detail: 'releases', invoice_detail: 'invoices',
-  bill_detail: 'bills', expense_detail: 'expenses', work: 'work_board',
+  bill_detail: 'bills', expense_detail: 'bills', work: 'work_board',
+  ...Object.fromEntries(SUBPAGES.map(([key, , , , parent]) => [key, parent])),
 };
 
-const DEFAULT_GROUPS = { appbuild: false, crm: true, sales: false, delivery: false, support: true, finance: false, inventory: false, product: false, workforce: false, insights: false };
+const DEFAULT_GROUPS = { appbuild: false, crm: true, sales: false, money: true, delivery: false, support: true, inventory: false, product: false, workforce: false, insights: false };
 
 const INDEX = [
   ...CORE.map(([key, label, Icon]) => ({ key, label, Icon, section: 'Work' })),
   ...COLLAPSIBLE.flatMap(g => g.items.map(([key, label, Icon, need]) => ({ key, label, Icon, section: g.label, need }))),
+  ...SUBPAGES.map(([key, label, Icon, need]) => ({ key, label, Icon, section: 'Money', need })),
   ...FOOTER_NAV.map(([key, label, Icon]) => ({ key, label, Icon, section: 'Account' })),
 ];
 const BY_KEY = Object.fromEntries(INDEX.map(r => [r.key, r]));
@@ -115,22 +127,24 @@ function usePersist(key, initial) {
 // The counts next to Today / Tasks / Projects. Today is the one that matters:
 // overdue plus due today for THIS person, in coral when anything is late.
 function useNavCounts(profile, view) {
-  const [c, setC] = useState({ today: 0, late: 0, tasks: 0, projects: 0 });
+  const [c, setC] = useState({ today: 0, late: 0, tasks: 0, projects: 0, money: 0 });
   useEffect(() => {
     if (!profile?.id) return;
     let dead = false;
     const load = async () => {
       const todayKey = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
-      const [w, t, p] = await Promise.all([
+      const [w, t, p, m] = await Promise.all([
         supabase.from('work_items').select('due_at, status').eq('owner_id', profile.id).neq('status', 'done').not('due_at', 'is', null),
         supabase.from('tasks').select('id', { count: 'exact', head: true }).neq('status', 'done').is('parent_task_id', null),
         supabase.from('crm_projects').select('id', { count: 'exact', head: true }).eq('status', 'active'),
+        // Bank lines waiting for a person, since the books started. People without bank access get none.
+        needOk(profile, 'bank') ? supabase.from('bank_transactions').select('id', { count: 'exact', head: true }).eq('reconciled', false).neq('status', 'pending').gte('booking_date', '2026-12-01') : { count: 0 },
       ]);
       if (dead) return;
       const rows = w.data || [];
       const late = rows.filter(r => String(r.due_at).slice(0, 10) < todayKey).length;
       const due = rows.filter(r => String(r.due_at).slice(0, 10) === todayKey).length;
-      setC({ today: late + due, late, tasks: t.count || 0, projects: p.count || 0 });
+      setC({ today: late + due, late, tasks: t.count || 0, projects: p.count || 0, money: m.count || 0 });
     };
     load();
     const id = setInterval(load, 60_000);
@@ -257,6 +271,7 @@ export default function Sidebar({ profile, projects, activeProject, setActivePro
   const countFor = (key) => {
     if (key === 'today') return counts.today ? { n: counts.today, coral: counts.late > 0 } : null;
     if (key === 'tasks') return counts.tasks ? { n: counts.tasks } : null;
+    if (key === 'money_home') return counts.money ? { n: counts.money } : null;
     if (key === 'projects') return counts.projects ? { n: counts.projects } : null;
     return null;
   };
@@ -359,10 +374,10 @@ export default function Sidebar({ profile, projects, activeProject, setActivePro
             {/* Everything else, grouped. CRM open by default; the rest fold. */}
             {COLLAPSIBLE.map(g => (
               <div key={g.id} className="flex flex-col gap-[2px]">
-                <GroupHeader label={g.label} count={g.items.length} open={open[g.id]} onToggle={() => toggle(g.id)} />
+                <GroupHeader label={g.label} count={g.items.filter(([, , , need]) => !need || needOk(profile, need)).length} open={open[g.id]} onToggle={() => toggle(g.id)} />
                 {open[g.id] && g.items.filter(([, , , need]) => !need || needOk(profile, need)).map(([key, label, Icon]) => (
                   <NavItem key={key} icon={Icon} label={label} active={activeKey === key} onClick={() => go(key)} navKey={key}
-                    pinned={pinned.includes(key)} onPin={() => togglePin(key)} hover={hover} setHover={setHover} rowKey={key} />
+                    count={countFor(key)} pinned={pinned.includes(key)} onPin={() => togglePin(key)} hover={hover} setHover={setHover} rowKey={key} />
                 ))}
               </div>
             ))}

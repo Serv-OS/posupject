@@ -1,3 +1,4 @@
+import MoneyPreview, { seedMoney } from './money.jsx';
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
@@ -452,6 +453,7 @@ function App() {
   if (v === 'invoice-allocated') return <InvoiceView id="inv1049" />;
   // #invoice-stages: INV-1050, unpaid with no credit, so Bill in stages shows.
   if (v === 'invoice-stages') return <InvoiceView id="inv1050" />;
+  if (v === 'money') return <MoneyPreview profile={P} />;
   if (v === 'received') return <ReceivedView />;
   if (v === 'publicquote') return <PublicQuote token="harness-quote" />;
   if (v === 'stock') return <div className="work" style={{ height: '100vh' }}><StockView profile={P} onNavigate={nav} /></div>;
@@ -497,4 +499,5 @@ function App() {
     </div>
   );
 }
+if (location.hash.slice(1) === 'money') seedMoney();
 createRoot(document.getElementById('root')).render(<App />);
