@@ -1,0 +1,157 @@
+// Gathers one pay month: who is in it, which hours, days off and claims it
+// pays for, and what needs looking at first. The sums are in ukPay.js.
+import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI } from './ukPay.js';
+
+const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+const pad = (n) => String(n).padStart(2, '0');
+const days = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Bank holidays in England, worked out, so payday never lands on one. */
+export function bankHolidays(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
+  const k = Math.floor((a + 11 * h) / 319), l = (2 * e + 2 * Math.floor(c / 4) - (c % 4) - h + k + 32) % 7;
+  const m = Math.floor((h - k + l + 90) / 25), easter = `${y}-${pad(m)}-${pad((h - k + l + m + 19) % 32)}`;
+  const first = (mm) => { let d = `${y}-${pad(mm)}-01`; while (weekday(d) !== 1) d = addDays(d, 1); return d; };
+  const last = (mm) => { let d = `${y}-${pad(mm)}-31`; while (weekday(d) !== 1) d = addDays(d, -1); return d; };
+  const out = [addDays(easter, -2), addDays(easter, 1), first(5), last(5), last(8)];
+  for (const d of [`${y}-01-01`, `${y}-12-25`, `${y}-12-26`]) { let x = d; while (weekday(x) > 5 || out.includes(x)) x = addDays(x, 1); out.push(x); }
+  return out.sort();
+}
+
+/** The pay month a date is in. Starting on the 27th, January is 27 December to 26 January. */
+export function periodFor(date, startDay, payday) {
+  let [y, m, d] = date.split('-').map(Number);
+  if (startDay > 1 && d >= startDay) { m += 1; if (m > 12) { m = 1; y += 1; } }
+  const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+  const start = startDay === 1 ? `${y}-${pad(m)}-01` : `${py}-${pad(pm)}-${pad(startDay)}`;
+  const end = startDay === 1 ? `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}` : `${y}-${pad(m)}-${pad(startDay - 1)}`;
+  const pay = paydayFor(y, m, payday, bankHolidays(y));
+  return { start, end, payday: pay, name: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), ...taxPeriod(pay) };
+}
+/** The month to work on: the open one, else the one after the last approved, else this one. */
+export function currentPeriod(runs, today, startDay, payday) {
+  const open = runs.find(r => r.status === 'draft');
+  if (open) return periodFor(open.period_end, startDay, payday);
+  const now = periodFor(today, startDay, payday), last = runs.filter(r => r.status === 'approved').map(r => r.period_end).sort().pop();
+  return last && last >= now.end ? periodFor(addDays(last, 1), startDay, payday) : now;
+}
+
+/** Tax weeks left, counting the one they were made a director in. */
+export function directorWeeks(from, taxYear) {
+  const start = `${taxYear}-04-06`;
+  return !from || from <= start ? 52 : Math.max(1, 53 - Math.min(52, Math.floor(days(start, from) / 7) + 1));
+}
+
+/** Average hours a week over the last 52 weeks worked, going back 104 at most. */
+export function averageWeekHours(punches, before) {
+  const sunday = (d) => addDays(d, -(weekday(d) % 7)), stop = sunday(before), weeks = new Map();
+  for (const x of punches) {
+    const w = sunday(x.business_date);
+    if (w < stop && w >= addDays(stop, -728) && x.worked_minutes > 0) weeks.set(w, (weeks.get(w) || 0) + x.worked_minutes / 60);
+  }
+  const use = [...weeks.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 52).map(x => x[1]);
+  return use.length ? use.reduce((s, v) => s + v, 0) / use.length : 0;
+}
+
+const workingDays = (from, to, work) => (from > to ? 0 : leaveDates({ start_date: from, end_date: to }, work).length);
+
+/** One person's month. Returns the payslip, what it pays for, and what to check.
+ *  stop: cannot be approved until fixed. check: worth a look. */
+export function personMonth(person, period, ctx) {
+  const { profile = {}, punches = [], leave = [], expenses = [], paid = new Set(), slips = [], extras = [], today } = ctx;
+  const stop = [], check = [], items = [], work = profile.work_days?.length ? profile.work_days : MON_FRI;
+  const id = person.user_id, hourly = person.pay_type === 'hourly', perWeek = work.length, weekly = Number(person.weekly_hours || 0);
+  const from = person.pay_from, to = person.leave_on && person.leave_on < period.end ? person.leave_on : period.end;
+  if (!from) stop.push('Add the first day ServOS pays them from.');
+  if (!(Number(hourly ? person.hourly_rate : person.annual_salary) > 0)) stop.push(hourly ? 'Add the hourly rate.' : 'Add the salary.');
+  if (!readTaxCode(person.tax_code)) stop.push('The tax code is not one HMRC uses.');
+  if (!NI_LETTERS[person.ni_letter]) stop.push('The National Insurance letter is not one set up here.');
+  if (!person.dob) stop.push('Add the date of birth. HMRC and the pension both need it.');
+  if (!TAX_YEARS[period.year]) stop.push(`The ${period.year} to ${period.year + 1} tax figures are not loaded yet.`);
+  if (stop.length) return { person, slip: null, items, stop, check };
+
+  const mine = punches.filter(x => x.user_id === id && x.business_date >= from && x.business_date <= to);
+  const due = mine.filter(x => x.status === 'approved' && !paid.has(`hours:${x.id}`));
+  if (hourly) for (const x of due) items.push({ kind: 'hours', ref: x.id });
+  const waiting = mine.filter(x => !['approved', 'voided'].includes(x.status));
+  if (waiting.length) check.push(`${plural(waiting.length, 'shift')} not approved yet${hourly ? ', so not paid this month' : ''}.`);
+
+  const rows = leave.filter(x => x.user_id === id);
+  if (rows.some(x => x.status === 'pending' && x.start_date <= to)) check.push('A time off request is waiting for a yes or no.');
+  const off = { holiday: [], sick: [], unpaid: [] };
+  for (const row of rows.filter(x => x.status === 'approved')) for (const d of leaveDates(row, work)) {
+    if (d < from || d > to || paid.has(`leave:${row.id}:${d}`)) continue;
+    off[row.type]?.push({ d, v: row.half_day ? 0.5 : 1, row }); items.push({ kind: 'leave', ref: `${row.id}:${d}` });
+  }
+  const sum = (list) => list.reduce((s, x) => s + x.v, 0), before = slips.filter(s => s.user_id === id).sort((a, b) => a.payday.localeCompare(b.payday));
+
+  let averageWeek = 0, sickNow = sum(off.sick);
+  if (sickNow) {
+    const first = off.sick.map(x => x.d).sort()[0], spell = sickSpells(rows).find(s => s.start <= first && s.end >= first) || { start: first, rows: [] };
+    const months = before.filter(s => s.payday < spell.start).slice(-2).map(s => s.gross);
+    averageWeek = months.length ? averageWeekFrom(months) : hourly ? Number(person.hourly_rate) * weekly : Number(person.annual_salary) / 52;
+    const had = before.reduce((s, x) => s + (x.detail?.sickDates || []).filter(d => d >= spell.start).length, 0);
+    if (had + sickNow > 28 * perWeek) stop.push('Statutory Sick Pay stops after 28 weeks. Take the extra sick days off, or log them as unpaid.');
+    for (const r of new Set(off.sick.map(x => x.row))) if (days(r.start_date, r.end_date) >= 7 && !r.fit_note) check.push('Off sick for more than 7 days: ask for the fit note.');
+  }
+  const yearStart = `${period.payday.slice(0, 4)}-01-01`;
+  const fullUsed = before.filter(s => s.payday >= yearStart).reduce((s, x) => s + Number(x.detail?.fullSickDays || 0), 0);
+
+  const claims = expenses.filter(x => x.status === 'approved' && x.paid_by !== 'company_card' && (x.currency || 'GBP') === 'GBP' && (x.reimburse_to_user_id || x.submitter_id) === id && Number(x.total) > 0 && !paid.has(`expense:${x.id}`));
+  for (const x of claims) items.push({ kind: 'expense', ref: x.id });
+  if (expenses.some(x => x.status === 'submitted' && x.paid_by !== 'company_card' && (x.reimburse_to_user_id || x.submitter_id) === id)) check.push('An expense claim is waiting to be approved.');
+
+  const holidayStart = off.holiday.map(x => x.d).sort()[0];
+  const average = hourly && person.hours_vary && holidayStart ? averageWeekHours(punches.filter(x => x.user_id === id && x.status === 'approved'), holidayStart) : 0;
+  const ty = before.filter(s => s.tax_year === period.year), ytd = (k) => r2(ty.reduce((s, x) => s + Number(x[k] || 0), 0));
+  let slip;
+  try {
+    slip = payslip({ ...person, work_days: work, in_pension: person.pension === 'in', director_weeks: directorWeeks(person.director_from, period.year) }, {
+      payday: period.payday, periodDays: workingDays(period.start, period.end, work),
+      employedDays: workingDays(from > period.start ? from : period.start, to, work),
+      hours: hourly ? r2(due.reduce((s, x) => s + Number(x.worked_minutes || 0), 0) / 60) : 0,
+      holidayDays: sum(off.holiday), sickDays: sickNow, unpaidDays: sum(off.unpaid), averageWeek, averageDayHours: average / perWeek,
+      fullSickDays: Math.max(0, Number(person.full_sick_days || 0) - fullUsed), extras, expenses: r2(claims.reduce((s, x) => s + Number(x.total), 0)),
+    }, { pay: ytd('gross'), tax: ytd('tax'), employeeNi: ytd('employee_ni'), employerNi: ytd('employer_ni') }, person.p45_year === period.year ? { pay: person.p45_pay, tax: person.p45_tax } : {});
+  } catch (e) { stop.push(e.message); return { person, slip: null, items, stop, check }; }
+
+  slip.sickDates = off.sick.map(x => x.d); slip.holidayDates = off.holiday.map(x => x.d);
+  slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter;
+  slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: r2(ytd('pension_employee') + slip.pensionEmployee) };
+  const wage = hourly ? Number(person.hourly_rate) : weekly ? Number(person.annual_salary) / (52 * weekly) : 0, min = minimumWage(person.dob, period.start);
+  if (min && wage < min && !person.director) stop.push(`£${(Math.floor(wage * 100 + 1e-6) / 100).toFixed(2)} an hour is under the minimum wage of £${min.toFixed(2)}.`);
+  if (slip.net < 0) stop.push('More is taken off than they earned.');
+  const duty = pensionDuty({ dob: person.dob, pay: slip.gross, payday: period.payday, year: period.year });
+  if (duty === 'must_join' && person.pension === 'check') check.push('The law says they must go into a pension. Join them within 6 weeks of their first day.');
+  if (duty === 'check_age' && person.pension === 'check') check.push(`They are ${ageOn(person.dob, period.payday)}. Check their State Pension age before joining them to a pension.`);
+  if (!person.ni_number) check.push('No National Insurance number yet.');
+  if (!person.sort_code || !person.account_number) check.push('No bank details to pay them to.');
+  if (hourly && !due.length && !sum(off.holiday) && !sickNow) check.push('No approved hours this month.');
+  if (today && today < period.end && hourly) check.push('The pay month has not finished. Later hours go into next month if you approve now.');
+  return { person, slip, items, stop, check };
+}
+
+export const allowanceLeft = (runs, year, claiming) => (!claiming || !TAX_YEARS[year] ? 0
+  : r2(TAX_YEARS[year].allowance - runs.filter(r => r.status === 'approved' && r.tax_year === year).reduce((s, r) => s + Number(r.allowance || 0), 0)));
+
+/** Everyone's month. ctx.extras is { user_id: [...] }. */
+export function buildMonth(period, people, ctx) {
+  const rows = people.filter(p => p.active && (!p.pay_from || p.pay_from <= period.end) && (!p.leave_on || p.leave_on >= period.start))
+    .map(p => personMonth(p, period, { ...ctx, profile: ctx.profiles.find(x => x.id === p.user_id), extras: ctx.extras?.[p.user_id] || [] }));
+  return { rows, totals: runTotals(rows.filter(r => r.slip).map(r => r.slip), { allowanceLeft: allowanceLeft(ctx.runs || [], period.year, ctx.claiming) }), stopped: rows.some(r => r.stop.length) };
+}
+
+/** A worked out month as it is saved. */
+export const slipRow = ({ person, slip, items }, extras = []) => ({
+  user_id: person.user_id, gross: slip.gross, tax: slip.tax, employee_ni: slip.employeeNi, employer_ni: slip.employerNi, loans: r2(slip.loan + slip.pgLoan),
+  pension_employee: slip.pensionEmployee, pension_employer: slip.pensionEmployer, after_tax: r2(slip.after.reduce((s, x) => s + x.amount, 0)),
+  net: slip.net, expenses: slip.expenses, to_pay: slip.toPay, detail: slip, extras, items,
+});
+
+/** When to pay HMRC and the pension: the 22nd after the tax month, and of the month after payday. */
+export function payBy(period) {
+  const at = (y, m) => `${m > 12 ? y + 1 : y}-${pad(m > 12 ? m - 12 : m)}-22`;
+  const [y, m] = period.payday.split('-').map(Number);
+  return { hmrc: at(period.year, period.month + 4), pension: at(y, m + 1) };
+}
