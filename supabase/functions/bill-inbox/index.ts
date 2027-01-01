@@ -15,7 +15,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsJson } from "../_shared/gsheets.ts";
 import { b64urlToBytes, bytesToB64 } from "../_shared/attachments.ts";
 import { readBill } from "../_shared/billRead.ts";
-import { buildLines, cleanDoc, madeOutTo, orderPaid, plan, senderChecked } from "../_shared/billRules.ts";
+import { buildLines, cleanDoc, dated, madeOutTo, orderPaid, plan, receiptsOnly, senderChecked } from "../_shared/billRules.ts";
+import { sameName } from "../_shared/autoBook.ts";
 
 type Obj = Record<string, any>;
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -44,9 +45,11 @@ async function gmail(token: string, path: string): Promise<Obj> {
 }
 
 // Only mail that looks like a bill, a receipt or an order is ever opened.
-const WORDS = ["invoice", "invoices", "receipt", "receipts", "payment", "paid", "pay", "proforma", "bill", "billing", "subscription", "renewal"];
+const WORDS = ["invoice", "invoices", "receipt", "receipts", "payment", "paid", "pay", "proforma", "bill", "billing", "subscription", "renewal", "recharged", "charged", "purchase"];
+// Send receipts with a subject that says nothing, such as "Thank you".
+const SENDERS = ["payments-noreply@google.com"];
 const query = (after: Date, known: string[]) => `after:${Math.floor(after.getTime() / 1000)} -in:sent -in:drafts -in:chats -category:promotions -from:github.com -from:support@serv-os.app -from:noreply@serv-os.app {${[
-  ...WORDS.map((w) => `subject:${w}`), ...known.map((e) => `from:${e}`)].join(" ")}}`;
+  ...WORDS.map((w) => `subject:${w}`), ...new Set([...SENDERS, ...known].map((e) => `from:${e}`))].join(" ")}}`;
 
 function open(msg: Obj) {
   const hs: Obj[] = msg.payload?.headers || [];
@@ -77,20 +80,22 @@ function open(msg: Obj) {
 }
 
 async function context(admin: any): Promise<Obj> {
-  const [cos, regions, suppliers, senders, bills, held, cards, accounts, banks] = (await Promise.all([
+  const [cos, regions, suppliers, senders, bills, held, cards, accounts, banks, papers] = (await Promise.all([
     admin.from("ledger_companies").select("code, books_start"), admin.from("support_regions").select("code, tax_number"),
     admin.from("inv_suppliers").select("id, name, default_category_id").limit(2000), admin.from("bill_senders").select("*").limit(5000),
     admin.from("bills").select("id, bill_number, supplier_id, supplier_ref, order_ref, total, amount_paid, currency, status, issue_date, paid_at, paid_from_id, description, supplier:inv_suppliers(name)").neq("status", "void").order("created_at", { ascending: false }).limit(1000),
     admin.from("bill_inbox").select("*").eq("status", "held").order("received_at").limit(200), admin.from("bill_cards").select("*"),
     admin.from("ledger_accounts").select("id, last4").eq("is_paid_from", true).eq("active", true),
     admin.from("bill_inbox").select("supplier_id, data").in("status", ["booked", "attached"]).not("supplier_id", "is", null).not("data->>bank_last4", "is", null).limit(1000),
+    admin.from("bill_inbox").select("supplier_id, status, data").in("status", ["booked", "attached"]).not("supplier_id", "is", null).order("created_at", { ascending: false }).limit(1000),
   ])).map(must);
   const banksSeen: Record<string, string[]> = {};
   for (const b of banks) (banksSeen[b.supplier_id] ||= []).push(b.data.bank_last4);
   return { today: today(), starts: Object.fromEntries(cos.map((c: Obj) => [c.code, c.books_start])), ukVat: !!regions.find((r: Obj) => r.code === "UK")?.tax_number,
-    suppliers, senders, bills: bills.map((b: Obj) => ({ ...b, supplier_name: b.supplier?.name || b.description })), held, cards, accounts, banksSeen };
+    suppliers, senders, bills: bills.map((b: Obj) => ({ ...b, supplier_name: b.supplier?.name || b.description })), held, cards, accounts, banksSeen, receiptsOnly: receiptsOnly(papers) };
 }
 
+const TOOK_BACK = "You took this one back";
 const done = (by: Obj) => ({ done_by: by.by, done_by_id: by.by === "person" ? by.id : null, done_at: new Date().toISOString() });
 
 async function putFileOnBill(admin: any, row: Obj, billId: string, by: string | null) {
@@ -206,7 +211,7 @@ async function run(admin: any, cfg: Obj): Promise<Obj> {
       // Talk about a bill, with no bill on it.
       if (!m.files.length && /^\s*(re|aw|sv)\s*:/i.test(m.subject)) return { row, m, docs: [], files: [] };
       const files = await Promise.all(m.files.map(async (f: Obj) => { const bytes = b64urlToBytes((await gmail(token, `messages/${row.message_id}/attachments/${f.id}`)).data || ""); return { ...f, bytes, b64: bytesToB64(bytes) }; }));
-      const docs = (await readBill(admin, { from: m.from, subject: m.subject, date: m.received, text: m.body, files: files as any })).map(cleanDoc);
+      const docs = (await readBill(admin, { from: m.from, subject: m.subject, date: m.received, text: m.body, files: files as any })).map(cleanDoc).map((d) => dated(d, m!.received));
       return { row, m, docs, files };
     } catch (e) {
       trouble = (e as Error).message;
@@ -275,7 +280,8 @@ serve(async (req) => {
       const { data: g } = await admin.from("user_integrations").select("email, scope, refresh_token").eq("profile_id", me.id).maybeSingle();
       if (!g?.refresh_token || !/gmail/.test(g.scope || "")) return corsJson({ error: "Connect your Google account in My Account first." }, 400);
       await gmailToken(admin, me.id);
-      must(await admin.from("bill_inbox_settings").update({ on_now: true, profile_id: me.id, email: g.email, last_error: null, last_run_at: null }).eq("id", 1));
+      // Turned on means read from the start date again. Mail already dealt with is skipped.
+      must(await admin.from("bill_inbox_settings").update({ on_now: true, profile_id: me.id, email: g.email, last_error: null, last_run_at: null, read_to: null }).eq("id", 1));
       return corsJson({ ok: true, email: g.email });
     }
     if (action === "check") return corsJson(await guardedRun(admin, 3000));
@@ -303,7 +309,18 @@ serve(async (req) => {
       if (acc && d.card_last4 && d.card_last4 !== acc.last4) await admin.from("bill_cards").upsert({ last4: d.card_last4, account_id: acc.id });
       if (row.from_email) must(await admin.from("bill_senders").upsert({ email: row.from_email, supplier_id: sid, rule: body.remember && row.checked ? "always" : "ask", company: body.company, posup_ok: !!body.remember && madeOutTo(d.bill_to) === "posup", updated_at: new Date().toISOString() }));
       const { data: made } = await admin.from("bills").select("bill_number").eq("id", id).single();
-      return corsJson({ ok: true, bill_id: id, bill_number: made?.bill_number });
+      // One yes does for the others waiting from the same address. Each goes
+      // through every check again, and one he took back is left alone.
+      let more = 0;
+      if (body.remember && row.checked) try {
+        const rest = must(await admin.from("bill_inbox").select("*").eq("status", "waiting").eq("from_email", row.from_email).order("received_at").limit(30));
+        for (const w of rest.filter((w: Obj) => w.plan?.do === "bill" && w.why !== TOOK_BACK && sameName(w.data?.supplier, d.supplier))) {
+          await file(admin, { ...w, data: { ...w.data, category: body.category || w.data.category } }, await context(admin), me.id);
+          const { data: now } = await admin.from("bill_inbox").select("status").eq("id", w.id).maybeSingle();
+          if (now?.status === "booked") more++;
+        }
+      } catch { /* they stay in the list, and this bill is in */ }
+      return corsJson({ ok: true, bill_id: id, bill_number: made?.bill_number, more });
     }
     if (action === "pay") {
       if (row.status !== "waiting" || row.plan?.do !== "pay") return corsJson({ error: "That one has already been dealt with. Refresh the page." }, 409);
@@ -328,7 +345,7 @@ serve(async (req) => {
       if (line?.length) return corsJson({ error: "A bank line is matched to this bill. Undo that first in Banks and cards." }, 409);
       must(await admin.from("bills").update({ status: "void" }).eq("id", row.bill_id));
       await admin.from("bill_senders").update({ rule: "ask" }).eq("email", row.from_email).eq("supplier_id", row.supplier_id);
-      must(await admin.from("bill_inbox").update({ status: "waiting", bill_id: null, done_by: null, done_by_id: null, done_at: null, why: "You took this one back" }).eq("id", row.id));
+      must(await admin.from("bill_inbox").update({ status: "waiting", bill_id: null, done_by: null, done_by_id: null, done_at: null, why: TOOK_BACK }).eq("id", row.id));
       return corsJson({ ok: true });
     }
     return corsJson({ error: "unknown action" }, 400);

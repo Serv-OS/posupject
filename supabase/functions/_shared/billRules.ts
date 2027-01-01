@@ -42,6 +42,16 @@ export function cleanDoc(d: Obj): Obj {
   };
 }
 
+/** An automatic receipt often has no date in it. It is sent the moment the money is taken. */
+export const dated = (d: Obj, received: string): Obj => (d.kind === "receipt" && !d.paid_on && !d.issue_date ? { ...d, paid_on: date(String(received).slice(0, 10)) } : d);
+
+/** Suppliers a person has said yes to on a receipt, who have never sent an
+ * invoice or an order. Nothing else is coming, so the receipt is the bill. */
+export function receiptsOnly(rows: Obj[]): string[] {
+  const papers = new Set(rows.filter((r) => r.data?.kind !== "receipt").map((r) => r.supplier_id));
+  return [...new Set(rows.filter((r) => r.status === "booked" && r.data?.kind === "receipt" && !papers.has(r.supplier_id)).map((r) => r.supplier_id))] as string[];
+}
+
 /** The lines a bill is made of. ok is false when the invoice does not add up. */
 export function buildLines(doc: Obj): { lines: Obj[]; net: number; tax: number; total: number; ok: boolean } {
   const total = r2(doc.total), tax = r2(doc.tax), net = r2(total - tax);
@@ -53,8 +63,10 @@ export function buildLines(doc: Obj): { lines: Obj[]; net: number; tax: number; 
     return { name: exact || l.qty === 1 ? l.name : `${l.name} x ${l.qty}`, qty: exact ? l.qty : 1, unit_price: exact ? l.unit_price : r2(l.amount), line_total: r2(l.amount), tax_rate: l.tax_rate };
   });
   const sum = r2(rows.reduce((s: number, l: Obj) => s + l.line_total, 0));
-  const ok = total > 0 && net > 0 && tax >= 0 && rows.length > 0 && sum === net && (doc.net == null || r2(doc.net) === net);
-  if (!ok) return { lines: [{ name: doc.about || doc.number || "As on the document", qty: 1, unit_price: net, line_total: net, tax_rate: rate }], net, tax, total, ok };
+  // A top up receipt is one figure with no lines: there is nothing to add up.
+  const bare = doc.kind === "receipt" && !(doc.lines || []).length;
+  const ok = total > 0 && net > 0 && tax >= 0 && (bare || (rows.length > 0 && sum === net)) && (doc.net == null || r2(doc.net) === net);
+  if (!ok || bare) return { lines: [{ name: doc.about || doc.number || "As on the document", qty: 1, unit_price: net, line_total: net, tax_rate: rate }], net, tax, total, ok };
   const own = rows.every((l: Obj) => l.tax_rate != null) && Math.abs(r2(rows.reduce((s: number, l: Obj) => s + (l.line_total * l.tax_rate) / 100, 0)) - tax) <= 0.02;
   return { lines: rows.map((l: Obj) => ({ ...l, tax_rate: own ? l.tax_rate : rate })), net, tax, total, ok };
 }
@@ -115,7 +127,7 @@ export function orderPaid(order: Obj, receipt: Obj): Obj {
  */
 export function plan(doc: Obj, ctx: {
   from: string; checked: boolean; hasFile: boolean; today: string; starts: Record<string, string>; ukVat?: boolean;
-  suppliers: Obj[]; senders: Obj[]; bills: Obj[]; held: Obj[]; cards: Obj[]; accounts: Obj[]; banksSeen?: Record<string, string[]>;
+  suppliers: Obj[]; senders: Obj[]; bills: Obj[]; held: Obj[]; cards: Obj[]; accounts: Obj[]; banksSeen?: Record<string, string[]>; receiptsOnly?: string[];
 }): Obj {
   if (doc.kind === "other" || !doc.supplier || isOurs(doc.supplier)) return { do: "ignore" };
   const mine = ctx.senders.filter((s) => s.email === ctx.from);
@@ -142,7 +154,7 @@ export function plan(doc: Obj, ctx: {
       return { do: "pay", bill_id: one.id, supplier_id: sid, pay, auto: !why, why: why || "The receipt is for exactly what was owed" };
     }
     if (open.length > 1) return { do: "none", supplier_id: sid, auto: false, why: `${open.length} open bills are for this amount. Mark the right one paid` };
-    const done = theirs.find((b) => b.status === "paid" && r2(b.amount_paid || b.total) === amt && daysApart(b.paid_at || b.issue_date, pay!.on) <= 10);
+    const done = theirs.find((b) => b.status === "paid" && r2(b.amount_paid || b.total) === amt && (b === found?.bill || daysApart(b.paid_at || b.issue_date, pay!.on) <= 2));   // top ups of one amount come days apart, and each one is its own cost
     if (done) return { do: "attach", bill_id: done.id, supplier_id: sid };
     const orders = ctx.held.filter((h) => h.data?.currency === cur && sameName(doc.supplier, h.data?.supplier) && [h.data.total, ...(h.data.pay_options || [])].some((n: number) => r2(n) === amt) && amt >= r2(h.data.total));
     if (orders.length) {
@@ -185,7 +197,7 @@ export function plan(doc: Obj, ctx: {
       supplier && rule?.rule !== "always" && "First one from this address",
       !d.number && "No invoice number, so it could be added twice",
       !ctx.hasFile && doc.kind !== "receipt" && "No PDF came with it",
-      doc.kind === "receipt" && "A receipt with no bill",
+      doc.kind === "receipt" && !(sid && ctx.receiptsOnly?.includes(sid)) && "A receipt with no bill",
       !company && "UK or US?",
       !issued ? "No date on it" : issued < (ctx.starts[company || (cur === "USD" ? "US" : "UK")] || "") ? "From before the books started" : issued > ctx.today && daysApart(issued, ctx.today) > 3 ? "The date is in the future" : null,
       pay && pay.amount !== b.total && "Part of it is paid",
