@@ -4,6 +4,7 @@ import { MoneyModal, Go, Plain } from '../money/shared.jsx';
 import SearchSelect from '../SearchSelect.jsx';
 import { NI_LETTERS, readTaxCode, MON_FRI } from '../../lib/ukPay.js';
 import { taxYearNow } from '../../lib/payRun.js';
+import { p45Letter } from '../../lib/starter.js';
 
 export const field = 'w-full px-3 py-2.5 border border-[rgb(var(--c-text)/.22)] rounded-[10px] text-[15px] text-paper focus:outline-none focus:border-ember';
 export function F({ label, hint, wide, children }) {
@@ -30,7 +31,8 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         : f.director && !f.director_from ? 'Add the date they became a director. National Insurance is worked out from it.' : NUM.some(k => f[k] !== '' && f[k] != null && !(Number(f[k]) >= 0)) ? 'One of the amounts is not a number.' : '';
     if (bad) { setErr(bad); return; }
     const p = { ...f, user_id: profile.id, tax_code: code, ni_number: ni, sort_code: sort, account_number: acc, p45_year: f.starter === 'p45' ? f.p45_year || taxYearNow() : null, ...(f.starter === 'p45' ? {} : { p45_pay: 0, p45_tax: 0 }) };
-    delete p.regulars; // changed on the person's month, never from here
+    for (const k of ['regulars', 'emergency_contact', 'right_to_work']) delete p[k]; // changed elsewhere, never from here
+    p.starter_code = f.starter === 'p45' ? p45Letter(code) : f.starter || null;
     for (const k of Object.keys(p)) if (p[k] === '') p[k] = null;
     for (const k of NUM) if (p[k] != null) p[k] = Number(p[k]);
     for (const k of ['p45_pay', 'p45_tax', 'full_sick_days']) p[k] = p[k] ?? 0;
@@ -52,6 +54,8 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         <F label="Leaving on" hint="Leave empty if they are staying.">{text('leave_on', { type: 'date' })}</F>
         <Head>About them</Head>
         <F label="Full legal name" wide>{text('legal_name')}</F>
+        <F label="First names" hint="HMRC wants them apart.">{text('first_names')}</F><F label="Last name">{text('last_name')}</F>
+        <F label="Job title" wide>{text('job_title')}</F>
         <F label="Date of birth">{text('dob', { type: 'date' })}</F>
         <F label="Sex, for HMRC">{pick('gender', [['', 'Not set'], ['F', 'Female'], ['M', 'Male']])}</F>
         <F label="Home address" wide>{text('address')}</F>
@@ -75,6 +79,7 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         <Head>Pension</Head>
         <F label="Are they in the pension?" wide>{pick('pension', [['check', 'Not yet'], ['in', 'Yes, 5% from them and 3% from us'], ['out', 'They opted out'], ['not_needed', 'They do not have to join']])}</F>
         <Head>Bank account to pay into</Head>
+        <F label="Name on the account" wide>{text('bank_account_name')}</F>
         <F label="Sort code">{text('sort_code', { inputMode: 'numeric' })}</F><F label="Account number">{text('account_number', { inputMode: 'numeric' })}</F>
         {person && check('active', 'On the payroll')}
       </div>

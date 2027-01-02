@@ -1,7 +1,7 @@
 {
   "name": "posupject",
   "private": true,
-  "version": "0.89.0",
+  "version": "0.90.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -16,6 +16,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^1.17.0",
+    "mammoth": "^1.13.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-markdown": "^9.0.1"

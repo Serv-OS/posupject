@@ -47,7 +47,7 @@ export default function MobileInbox({ profile, onNavigate }) {
       setItems(l => l.map(x => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
       await runOrQueue(supabase, 'Mark read', { table: 'notifications', kind: 'update', values: { read_at: new Date().toISOString() }, match: { id: n.id } });
     }
-    if (n.entity_type && n.link_id) onNavigate?.(n.entity_type, n.link_id);
+    if (n.entity_type && (n.link_id || ['my_pay', 'payroll'].includes(n.entity_type))) onNavigate?.(n.entity_type, n.link_id);
   };
   const decide = async (w, status) => {
     setBusy(w.source_id);

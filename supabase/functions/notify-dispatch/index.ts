@@ -182,7 +182,9 @@ serve(async (req) => {
     // "Open CRM" dropped people on whatever screen the app opened with and left
     // them hunting for the lead or ticket the email was about. Shell.jsx reads
     // ?open=<type>:<id> on load and performs the same navigation as the bell.
-    const deepUrl = n.entity_type && n.link_id
+    // Anything about someone's pay is theirs alone: never posted to the team space.
+    const isPay = n.entity_type === "my_pay" || n.entity_type === "payroll";
+    const deepUrl = isPay ? `${appUrl}/#${n.entity_type}` : n.entity_type && n.link_id
       ? `${appUrl}/?open=${encodeURIComponent(n.entity_type)}:${encodeURIComponent(n.link_id)}`
       : appUrl;
     const openLabel = n.entity_type ? `Open ${String(n.entity_type).replace(/_/g, " ")}` : "Open CRM";
@@ -271,7 +273,7 @@ serve(async (req) => {
     // 30s) already went to Chat.
     const { data: cfg } = await supabase.from("support_settings")
       .select("chat_webhook_url, chat_notify_enabled").eq("id", 1).maybeSingle();
-    if (cfg?.chat_notify_enabled && cfg.chat_webhook_url) {
+    if (!isPay && cfg?.chat_notify_enabled && cfg.chat_webhook_url) {
       const since = new Date(new Date(n.created_at).getTime() - 30000).toISOString();
       let q = supabase.from("notifications")
         .select("id").eq("title", n.title).not("chatted_at", "is", null)

@@ -13,6 +13,8 @@ import PersonSheet, { F, field } from './PersonSheet.jsx';
 import PayDetail from './PayDetail.jsx';
 import SlipView, { Sums } from './SlipView.jsx';
 import SearchSelect from '../SearchSelect.jsx';
+import { StartSheet, StarterList, CasePage } from './Starters.jsx';
+import Contracts from './Contracts.jsx';
 
 const at = (d, o = { day: 'numeric', month: 'long' }) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', o) : '');
 const withDay = { weekday: 'long', day: 'numeric', month: 'long' };
@@ -23,7 +25,7 @@ async function every(make) { const out = []; for (let i = 0; ; i += 1000) { cons
 /** Everything a pay month is worked out from, read fresh each time. */
 async function loadAll(bank) {
   const ago = new Date(); ago.setDate(ago.getDate() - 800);
-  const [emp, people, runs, slips, profiles, punches, leave, expenses, items, set, lines] = await Promise.all([
+  const [emp, people, runs, slips, profiles, punches, leave, expenses, items, set, lines, starters, templates] = await Promise.all([
     supabase.from('payroll_employer').select('*').eq('company', 'UK').maybeSingle().then(({ data, error }) => { if (error) throw new Error(error.message); return data || {}; }),
     supabase.rpc('payroll_people_list', { p_why: 'pay run' }).then(must), supabase.from('payroll_runs').select('*').order('payday').then(must),
     supabase.rpc('payroll_slips_list', { p_why: 'pay run' }).then(must), supabase.from('profiles').select('*').order('display_name').then(must),
@@ -33,8 +35,9 @@ async function loadAll(bank) {
     every(() => supabase.from('payroll_items').select('kind, ref').order('kind').order('ref')),
     supabase.from('support_settings').select('pay_period_start_day').eq('id', 1).maybeSingle().then(x => x.data),
     bank ? supabase.from('bank_transactions').select('id, booking_date, amount, currency, payee, description, reconciled').eq('reconciled', false).lt('amount', 0).limit(1000).then(must) : [],
+    supabase.rpc('onboarding_list', { p_why: 'payroll' }).then(must), supabase.from('wf_doc_templates').select('*').order('created_at').then(must),
   ]);
-  return { employer: emp, people, runs, slips, profiles, punches, leave, expenses, paid: new Set(items.map(i => `${i.kind}:${i.ref}`)), startDay: set?.pay_period_start_day || 1, lines };
+  return { employer: emp, people, runs, slips, profiles, punches, leave, expenses, paid: new Set(items.map(i => `${i.kind}:${i.ref}`)), startDay: set?.pay_period_start_day || 1, lines, cases: starters.cases || [], changes: starters.changes || [], templates };
 }
 const work = (d, period, today, typed) => {
   const byRun = new Map(d.runs.map(r => [r.id, r])), run = d.runs.find(r => r.tax_year === period.year && r.tax_month === period.month && r.status === 'draft');
@@ -49,7 +52,7 @@ const fingerprint = (m) => JSON.stringify(m.rows.map(r => [r.person.user_id, r.s
 export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const bank = canSeeBank(profile), today = dayKey(new Date());
   const [tab, setTab] = useState('run'), [d, setD] = useState(null), [err, setErr] = useState(''), [note, setNote] = useState(null);
-  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [open, setOpen] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false);
+  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [open, setOpen] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false), [starting, setStarting] = useState(null), [caseId, setCaseId] = useState(null);
 
   const load = useCallback(async () => {
     try { const x = await loadAll(bank); setD(x); return x; } catch (e) { setErr(`Payroll could not be loaded. ${e.message}`); setD(v => v || { failed: true }); return null; }
@@ -94,9 +97,9 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
 
   const head = (
     <div className="flex items-center justify-between gap-4 flex-wrap"><PageTitle size={30}>Payroll</PageTitle>
-      <Segmented value={tab} options={[['run', 'Pay run'], ['people', 'People'], ['setup', 'Set up']]} onChange={setTab} /></div>);
-  const wrap = (body) => <div className="h-full overflow-y-auto"><div className="max-w-[1180px] mx-auto px-4 lg:px-8 py-6 lg:py-8 space-y-7 pb-28 lg:pb-10">{head}
-    {err && <Banner tone="coral" onClose={() => setErr('')}>{err}</Banner>}{note && <Banner onClose={() => setNote(null)}>{note}</Banner>}{body}</div></div>;
+      <Segmented value={tab} options={[['run', 'Pay run'], ['people', 'People'], ['contracts', 'Contracts'], ['setup', 'Set up']]} onChange={(k) => { setTab(k); setCaseId(null); }} /></div>);
+  const wrap = (body, ownErr) => <div className="h-full overflow-y-auto"><div className="max-w-[1180px] mx-auto px-4 lg:px-8 py-6 lg:py-8 space-y-7 pb-28 lg:pb-10">{head}
+    {err && !ownErr && <Banner tone="coral" onClose={() => setErr('')}>{err}</Banner>}{note && <Banner onClose={() => setNote(null)}>{note}</Banner>}{body}</div></div>;
   if (!v) return wrap(d?.failed ? null : <SkeletonList rows={4} />);
 
   const openPerson = (id) => setPerson({ profile: d.profiles.find(p => p.id === id), person: d.people.find(p => p.user_id === id) });
@@ -104,7 +107,11 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
     {person && <PersonSheet {...person} onClose={() => setPerson(null)} onSaved={(t) => { setPerson(null); setNote(t); load(); }} />}
     {slip && <SlipView name={slip.name} s={slip.saved} onClose={() => setSlip(null)}><Plain disabled={busy} onClick={async () => { if (await send(slip.run, [slip.userId])) setSlip(null); }}>{slip.sent ? 'Send it again' : 'Send it to them'}</Plain></SlipView>}
   </>);
-  if (tab === 'people') return wrap(<><People d={d} onOpen={openPerson} />{sheets}</>);
+  const start = starting && <StartSheet d={d} edit={starting.id ? starting : null} onClose={() => setStarting(null)} onSaved={(t, bad) => { setStarting(null); if (bad) { setErr(t); setNote(null); } else { setErr(''); setNote(t); } load(); }} />;
+  const one = tab === 'people' && d.cases.find(x => x.id === caseId);
+  if (one) return wrap(<><CasePage key={one.id + one.updated_at} o={one} d={d} busy={busy} err={err} clearErr={() => setErr('')} go={go} onBack={() => { setCaseId(null); setErr(''); }} onEdit={setStarting} onDone={() => setCaseId(null)} />{start}</>, true);
+  if (tab === 'people') return wrap(<><StarterList d={d} busy={busy} onNew={() => setStarting({})} onOpen={(id) => { setCaseId(id); setNote(null); }} onDecide={(c, ok) => (ok || confirm('Say no to this change?')) && go(async () => must(await supabase.rpc('detail_change_decide', { p_id: c.id, p_yes: ok })), ok ? 'The change is made.' : 'The change was not made.')} /><People d={d} onOpen={openPerson} onCase={setCaseId} />{sheets}{start}</>);
+  if (tab === 'contracts') return wrap(<Contracts d={d} busy={busy} go={go} />);
   if (tab === 'setup') return wrap(<SetUp d={d} owner={profile.role === 'owner'} onSaved={(t) => { setNote(t); load(); }} onGo={onGo} />);
 
   // The month on screen: the one picked, else one still to be paid, else the next.
@@ -122,15 +129,17 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
 
   const { rows, totals: t, stopped } = v.month, due = payBy(v.now), e = d.employer;
   const todo = rows.flatMap(r => [...r.stop.map(x => ({ r, x, stop: true })), ...r.check.map(x => ({ r, x }))]).sort((a, b) => !!b.stop - !!a.stop);
+  const waiting = d.cases.filter(x => x.status === 'submitted').length, starters = [waiting > 0 && [`${plural(waiting, 'new starter')} to check`, 'They are not in this month until you approve them.'], d.changes.length > 0 && [`${plural(d.changes.length, 'change')} to someone's details`, 'Say yes or no before you send the payments.']].filter(Boolean);
   const setup = [!e.paye_reference && ['ServOS is not set up with HMRC yet', 'Register before the first payday, then add the PAYE reference.'], !e.insurance_expires && ["No employers' liability insurance date", 'The law asks for it from the first day someone is employed.'],
     e.insurance_expires && e.insurance_expires < v.now.payday && ["The employers' liability insurance runs out before payday", at(e.insurance_expires)]].filter(Boolean);
   return wrap(<>
     <div className="flex items-end justify-between gap-4 flex-wrap"><div><h2 className="text-[24px] font-bold text-paper">{v.now.name}</h2><div className="text-[15px] text-muted">Work from {at(v.now.start)} to {at(v.now.end)}. Payday is {at(v.now.payday, withDay)}.</div></div>{picker}</div>
     {rows.length === 0 ? <Card><Line icon={Info} title="Nobody is on the payroll yet" sub="Add each person's pay, tax code and start date."><Go onClick={() => setTab('people')}>Add people</Go></Line></Card> : <>
       <Totals t={t} due={due} />
-      <section><H count={todo.length + setup.length}>Check first</H><Card>
-        {todo.length + setup.length === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing to fix" sub="Hours, time off, claims and details all look right." />}
+      <section><H count={todo.length + setup.length + starters.length}>Check first</H><Card>
+        {todo.length + setup.length + starters.length === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing to fix" sub="Hours, time off, claims and details all look right." />}
         {todo.map(({ r, x, stop }, i) => <Line key={i} icon={stop ? AlertTriangle : Info} tone={stop ? 'warn' : undefined} title={v.nameOf(r.person.user_id)} sub={x}><Plain onClick={() => (/shift/.test(x) ? onGo('timesheets') : /time off|fit note/.test(x) ? onGo('timeoff') : /claim|taken off|hours/.test(x) ? setOpen(r.person.user_id) : openPerson(r.person.user_id))}>{stop ? 'Fix it' : 'Look'}</Plain></Line>)}
+        {starters.map(([a, b]) => <Line key={a} icon={Info} title={a} sub={b}><Plain onClick={() => setTab('people')}>Open</Plain></Line>)}
         {setup.map(([a, b]) => <Line key={a} icon={Info} title={a} sub={b}><Plain onClick={() => setTab('setup')}>Set up</Plain></Line>)}
       </Card></section>
       <section><H>What everyone gets</H><p className="text-[14px] text-muted -mt-1 mb-3">Open someone to change their pay, expenses, deductions or days off.</p><Card>{rows.map(r => <PersonRow key={r.person.user_id} id={r.person.user_id} name={v.nameOf(r.person.user_id)} s={r.slip} onClick={() => setOpen(r.person.user_id)} />)}</Card></section>
@@ -173,10 +182,10 @@ function Approved({ run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUn
     {left.length === list.length && <Plain disabled={busy} onClick={onReopen}>Open this month again</Plain>}</>;
 }
 
-function People({ d, onOpen }) {
+function People({ d, onOpen, onCase }) {
   const on = (p) => d.people.find(x => x.user_id === p.id);
-  const line = (p) => { const x = on(p); return <Line key={p.id} icon={x ? (x.active ? CheckCircle2 : Info) : Plus} tone={x?.active ? 'ok' : undefined} title={x?.legal_name || p.display_name}
-    sub={!x ? 'Not on the payroll' : !x.active ? 'Switched off' : x.pay_type === 'hourly' ? `${gbp(x.hourly_rate || 0)} an hour, tax code ${x.tax_code}` : `${gbp(x.annual_salary || 0)} a year, tax code ${x.tax_code}`}><Plain onClick={() => onOpen(p.id)}>{x ? 'Pay details' : 'Add to payroll'}</Plain></Line>; };
+  const line = (p) => { const x = on(p), was = d.cases.find(c => c.user_id === p.id && c.status === 'complete'); return <Line key={p.id} icon={x ? (x.active ? CheckCircle2 : Info) : Plus} tone={x?.active ? 'ok' : undefined} title={x?.legal_name || p.display_name}
+    sub={!x ? 'Not on the payroll' : !x.active ? 'Switched off' : x.pay_type === 'hourly' ? `${gbp(x.hourly_rate || 0)} an hour, tax code ${x.tax_code}` : `${gbp(x.annual_salary || 0)} a year, tax code ${x.tax_code}`}>{was && <Plain onClick={() => onCase(was.id)}>Form and contract</Plain>}<Plain onClick={() => onOpen(p.id)}>{x ? 'Pay details' : 'Add by hand'}</Plain></Line>; };
   const ins = d.profiles.filter(on), outs = d.profiles.filter(p => !on(p));
   return <>{ins.length > 0 && <section><H>On the payroll</H><Card>{ins.map(line)}</Card></section>}{outs.length > 0 && <section><H>Not on the payroll</H><Card>{outs.map(line)}</Card></section>}</>;
 }
