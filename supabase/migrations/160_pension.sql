@@ -96,6 +96,8 @@ begin
     if coalesce(p_told,'') not in ('us','nest') then raise exception 'Say who they told.'; end if;
   elsif p_kind = 'refund_paid' and not exists (select 1 from pension_events where user_id = p_user and kind = 'opted_out' and detail->>'join' = p_join::text) then
     raise exception 'They have not opted out.';
+  elsif p_kind = 'refund_paid' and exists (select 1 from payroll_slips s join payroll_runs r on r.id = s.run_id where s.user_id = p_user and r.status = 'approved' and s.detail->'pensionBack'->>'join' = p_join::text) then
+    raise exception 'A payslip has paid them back already.';
   end if;
   insert into pension_events (user_id, kind, on_date, detail, by_id)
     values (p_user, p_kind, p_on, jsonb_strip_nulls(jsonb_build_object('join', p_join, 'told', case when p_kind = 'stopped' then p_told end, 'ni', case when p_kind = 'nest_joined' then coalesce(ni,'') <> '' end)), auth.uid())
@@ -202,8 +204,9 @@ language plpgsql security definer set search_path = public as $$
 declare runs uuid[];
 begin
   if new.status = 'booked' and new.amount < 0 and exists (select 1 from pension_months where paid_on is null and total = round(-new.amount,2)) then
-    select array_agg(m.run_id) into runs from pension_months m join payroll_runs r on r.id = m.run_id where m.paid_on is null and m.total = round(-new.amount,2) and pension_fits(new, r.payday);
-    if array_length(runs,1) = 1 then perform pension_take_line(runs[1], new.id, 'rule', null); end if;
+    select array_agg(m.run_id order by r.payday desc) into runs from pension_months m join payroll_runs r on r.id = m.run_id where m.paid_on is null and m.total = round(-new.amount,2) and pension_fits(new, r.payday);
+    -- Two months can come to the same. A line a person booked to Pension goes to the newest of them it could pay; anything else waits for a person.
+    if array_length(runs,1) = 1 or (array_length(runs,1) > 1 and new.reconciled) then perform pension_take_line(runs[1], new.id, 'rule', null); end if;
   end if;
   return null;
 exception when others then return null;

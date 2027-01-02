@@ -31,7 +31,7 @@ export function PensionTop({ d, rows, onOpen }) {
 }
 const When = ({ t, long }) => (t.by ? <span className="text-[14px] shrink-0" style={{ color: t.late ? 'rgb(var(--c-coral-deep))' : 'rgb(var(--c-muted))' }}>{t.late ? 'Was due' : long ? 'Do it by' : 'By'} {at(t.by)}</span> : null);
 
-const BUTTON = { setup: 'Set it up', letter: 'See the letter', join: 'Get the file', money: 'Get the file', owed: 'It is paid', declare: 'See the answers', again: 'It is done' };
+const BUTTON = { setup: 'Set it up', letter: 'See the letter', join: 'Get the file', money: 'Get the file', owed: 'It is paid', leaver: 'Add it', declare: 'See the answers', again: 'It is done' };
 /* The pension (Peter, 1 Jan 2027). Everyone the law names goes in by themselves.
  * Only the person can choose to leave, and they do that with Nest. */
 export default function Pension({ d, month, bank, busy, err, clearErr, go, onPerson, onSetup }) {
@@ -40,7 +40,7 @@ export default function Pension({ d, month, bank, busy, err, clearErr, go, onPer
   const slips = useMemo(() => approvedSlips(d), [d]), runs = d.runs.filter(r => r.status === 'approved' && (d.pensionMonths.some(m => m.run_id === r.id))).sort((a, b) => b.payday.localeCompare(a.payday));
   const emailOf = (id) => d.profiles.find(p => p.id === id)?.email, call = (fn, args) => async () => must(await supabase.rpc(fn, args));
   const match = (run, t) => go(call('pension_match_line', { p_run: run, p_txn: t.id }), 'The pension money is matched.');
-  const act = (t) => (t.kind === 'setup' ? onSetup() : t.kind === 'match' ? match(t.run_id, t.txn)
+  const act = (t) => (t.kind === 'setup' ? onSetup() : t.kind === 'leaver' ? onPerson(t.user_id) : t.kind === 'match' ? match(t.run_id, t.txn)
     : t.kind === 'again' ? confirm('Is everyone looked at again, and the new declaration made?') && go(call('payroll_employer_save', { p: { pension_declared_on: today } }), 'Noted as done.')
     : t.kind === 'owed' ? confirm('Has the money left the bank?') && go(call('pension_mark', { p_kind: 'refund_paid', p_user: t.user_id, p_join: t.owed.join, p_on: today }), 'Noted as paid back.') : setJob(t));
   const status = (x) => { const s = x.state, p = x.person;

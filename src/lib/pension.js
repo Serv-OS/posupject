@@ -109,12 +109,14 @@ export function nestMonth(run, { people, slips, events, months = [] }) {
   for (const p of people) {
     const mine = slips.filter(s => s.user_id === p.user_id && s.payday <= run.payday), st = pensionState(mine, events.filter(e => e.user_id === p.user_id));
     if (!st.join || st.out?.kind === 'opted_out') continue;              // Nest takes someone who opted out off by itself
+    // Nest may have taken them for a later time they joined, while this month was still waiting to go.
+    const has = events.some(e => e.user_id === p.user_id && e.kind === 'nest_joined' && e.detail.join >= st.join.date);
     const s = mine.find(x => x.run_id === run.id), got = s ? putIn(s) : { employee: 0, employer: 0 }, money = got.employee + got.employer > 0;
     const stop = st.out && st.out.on_date <= run.payday ? st.out.on_date : null, left = p.leave_on && p.leave_on <= run.period_end ? p.leave_on : null;
-    if (!money && stop && (st.out.detail.told === 'nest' || (!st.nest && !mine.some(x => x.payday >= st.join.payday && putIn(x).employee + putIn(x).employer > 0)))) continue;
+    if (!money && stop && (st.out.detail.told === 'nest' || (!has && !mine.some(x => x.payday >= st.join.payday && putIn(x).employee + putIn(x).employer > 0)))) continue;
     // Nest is told once. A month already sent says what it really carried, so a stop or a leaving date typed in late still goes in the next one.
     if (!money && (stop || left) && runs.some(r => { if (r.payday < st.join.payday) return false; const sent = months.find(m => m.run_id === r.run_id); return sent ? (sent.rows || []).some(x => x.user_id === p.user_id && x.reason === 1) : (stop && stop <= r.payday) || (left && left <= r.period_end); })) continue;
-    rows.push({ user_id: p.user_id, name: NAME(p), ...got, earnings: money ? r2(s.detail?.pensionEarnings) : 0, reason: stop || left ? 1 : money ? '' : 5, why: stop ? 'Has stopped paying in' : left ? 'Has left the company' : money ? '' : 'Earned too little this month', inNest: !!st.nest, ni: st.nest?.detail.ni !== false && cleanNino(p.ni_number), alt: altId(p), surname: nestText(p.last_name || p.legal_name, 30) });
+    rows.push({ user_id: p.user_id, name: NAME(p), ...got, earnings: money ? r2(s.detail?.pensionEarnings) : 0, reason: stop || left ? 1 : money ? '' : 5, why: stop ? 'Has stopped paying in' : left ? 'Has left the company' : money ? '' : 'Earned too little this month', inNest: has, ni: st.nest?.detail.ni !== false && cleanNino(p.ni_number), alt: altId(p), surname: nestText(p.last_name || p.legal_name, 30) });
   }
   const period = taxMonthOf(run.payday), total = sum(rows, r => r.employee + r.employer);
   return { rows, total, staff: sum(rows, r => r.employee), us: sum(rows, r => r.employer), period, waiting: rows.filter(r => !r.inNest).map(r => r.name),
@@ -161,6 +163,7 @@ export function pensionTasks(d, { draft = [], today }) {
     const { state: s, person: p, name } = x;
     if (s.in && !sentLetter(x, 'joined', s.join.date)) add({ kind: 'letter', letter: 'joined', user_id: p.user_id, by: plusDays([s.join.date, slips.some(y => y.user_id === p.user_id && y.payday < s.join.payday) ? s.join.date : due(x)].sort()[0], 42), title: `Send ${name} their pension letter`, sub: `They are in from ${on(s.join.date)}. The law says they get this letter within 6 weeks.` });
     if (!s.join && !p.director && !x.left && x.slips.length && !s.letters.some(e => e.kind === 'delay' || e.detail.letter === 'can_ask')) add({ kind: 'letter', letter: 'can_ask', user_id: p.user_id, by: plusDays(due(x), 42), title: `Tell ${name} they can ask to join`, sub: 'They do not have to be in the pension, but the law says we must tell them they can ask.' });
+    if (s.in && !p.active && !p.leave_on) add({ kind: 'leaver', user_id: p.user_id, by: null, title: `Add the day ${name} left`, sub: 'They are off the payroll with no leaving date, so Nest has not been told to stop.' });
     if (s.owed && x.gone) add({ kind: 'owed', user_id: p.user_id, owed: s.owed, by: plusMonths(s.owed.since, 1), title: `Pay ${name} back £${s.owed.employee.toFixed(2)}`, sub: 'They opted out of the pension and are off the payroll, so there is no payslip to put it on. Send it from the bank, and book that payment to Pension on the bank page.' });
   }
   const join = toJoin(d, list);
