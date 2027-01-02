@@ -16,6 +16,8 @@ import SlipView, { Sums } from './SlipView.jsx';
 import SearchSelect from '../SearchSelect.jsx';
 import { StartSheet, StarterList, CasePage } from './Starters.jsx';
 import Contracts from './Contracts.jsx';
+import { HmrcMonth, HmrcReceipt, HmrcSend, HmrcTestService, HmrcTop, loadHmrc } from './Hmrc.jsx';
+import { accountsRef, splitPaye } from '../../../supabase/functions/_shared/rti.js';
 
 const at = (d, o = { day: 'numeric', month: 'long' }) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', o) : '');
 const withDay = { weekday: 'long', day: 'numeric', month: 'long' };
@@ -26,7 +28,7 @@ async function every(make) { const out = []; for (let i = 0; ; i += 1000) { cons
 /** Everything a pay month is worked out from, read fresh each time. */
 async function loadAll(bank) {
   const ago = new Date(); ago.setDate(ago.getDate() - 800);
-  const [emp, people, runs, slips, profiles, punches, leave, expenses, items, set, lines, starters, templates] = await Promise.all([
+  const [emp, people, runs, slips, profiles, punches, leave, expenses, items, set, lines, starters, templates, hmrc] = await Promise.all([
     supabase.from('payroll_employer').select('*').eq('company', 'UK').maybeSingle().then(({ data, error }) => { if (error) throw new Error(error.message); return data || {}; }),
     supabase.rpc('payroll_people_list', { p_why: 'pay run' }).then(must), supabase.from('payroll_runs').select('*').order('payday').then(must),
     supabase.rpc('payroll_slips_list', { p_why: 'pay run' }).then(must), supabase.from('profiles').select('*').order('display_name').then(must),
@@ -36,9 +38,9 @@ async function loadAll(bank) {
     every(() => supabase.from('payroll_items').select('kind, ref').order('kind').order('ref')),
     supabase.from('support_settings').select('pay_period_start_day').eq('id', 1).maybeSingle().then(x => x.data),
     bank ? supabase.from('bank_transactions').select('id, booking_date, amount, currency, payee, description, reconciled').eq('reconciled', false).lt('amount', 0).limit(1000).then(must) : [],
-    supabase.rpc('onboarding_list', { p_why: 'payroll' }).then(must), supabase.from('wf_doc_templates').select('*').order('created_at').then(must),
+    supabase.rpc('onboarding_list', { p_why: 'payroll' }).then(must), supabase.from('wf_doc_templates').select('*').order('created_at').then(must), loadHmrc(),
   ]);
-  return { employer: emp, people, runs, slips, profiles, punches, leave, expenses, paid: new Set(items.map(i => `${i.kind}:${i.ref}`)), startDay: set?.pay_period_start_day || 1, lines, cases: starters.cases || [], changes: starters.changes || [], templates };
+  return { employer: emp, people, runs, slips, profiles, punches, leave, expenses, paid: new Set(items.map(i => `${i.kind}:${i.ref}`)), startDay: set?.pay_period_start_day || 1, lines, cases: starters.cases || [], changes: starters.changes || [], templates, hmrc };
 }
 const work = (d, period, today, typed) => {
   const byRun = new Map(d.runs.map(r => [r.id, r])), run = d.runs.find(r => r.tax_year === period.year && r.tax_month === period.month && r.status === 'draft');
@@ -53,7 +55,7 @@ const fingerprint = (m) => JSON.stringify(m.rows.map(r => [r.person.user_id, r.s
 export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const bank = canSeeBank(profile), today = dayKey(new Date());
   const [tab, setTab] = useState('run'), [d, setD] = useState(null), [err, setErr] = useState(''), [note, setNote] = useState(null);
-  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [open, setOpen] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false), [starting, setStarting] = useState(null), [caseId, setCaseId] = useState(null);
+  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [open, setOpen] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false), [starting, setStarting] = useState(null), [caseId, setCaseId] = useState(null), [tell, setTell] = useState(null);
 
   const load = useCallback(async () => {
     try { const x = await loadAll(bank); setD(x); return x; } catch (e) { setErr(`Payroll could not be loaded. ${e.message}`); setD(v => v || { failed: true }); return null; }
@@ -97,7 +99,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
     const id = await saveMonth(m);
     must(await supabase.rpc('payroll_run_approve', { p_run: id }));
     setAsking(false); setPick(id);
-  }, `${v.now.name} is approved. Now send the payslips.`);
+  }, `${v.now.name} is approved. Now tell HMRC and send the payslips.`);
 
   const head = (
     <div className="flex items-center justify-between gap-4 flex-wrap"><PageTitle size={30}>Payroll</PageTitle>
@@ -110,6 +112,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const sheets = (<>
     {person && <PersonSheet {...person} onClose={() => setPerson(null)} onSaved={(t) => { setPerson(null); setNote(t); load(); }} />}
     {slip && <SlipView name={slip.name} s={slip.saved} onClose={() => setSlip(null)}><Plain disabled={busy} onClick={async () => { if (await send(slip.run, [slip.userId])) setSlip(null); }}>{slip.sent ? 'Send it again' : 'Send it to them'}</Plain></SlipView>}
+    {tell && !person && (tell.kind === 'receipt' ? <HmrcReceipt job={tell} onClose={() => setTell(null)} /> : <HmrcSend job={tell} d={d} v={v} onClose={() => setTell(null)} onChanged={load} onPerson={openPerson} onSetup={() => { setTell(null); setTab('setup'); }} />)}
   </>);
   const start = starting && <StartSheet d={d} edit={starting.id ? starting : null} onClose={() => setStarting(null)} onSaved={(t, bad) => { setStarting(null); if (bad) { setErr(t); setNote(null); } else { setErr(''); setNote(t); } load(); }} />;
   const one = tab === 'people' && d.cases.find(x => x.id === caseId);
@@ -124,7 +127,8 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const months = [['now', v.now.name], ...v.done.map(r => [r.id, periodFor(r.period_end, d.startDay, d.employer.payday || 26).name])];
   const picker = v.done.length > 0 && <div className="w-full sm:w-[240px]"><SearchSelect className={field} value={shown?.id || 'now'} onChange={e => setPick(e.target.value)}>{months.map(([k, l]) => <option key={k} value={k}>{l}{k === 'now' ? ', not approved' : ''}</option>)}</SearchSelect></div>;
 
-  if (shown) return wrap(<><Approved onPeople={() => setTab('people')} run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
+  const top = <HmrcTop d={d} shownId={shown?.id} busy={busy} go={go} onOpen={setPick} onSend={setTell} />;
+  if (shown) return wrap(<>{top}<Approved today={today} go={go} reload={load} onTell={setTell} onPeople={() => setTab('people')} run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
     onMatch={(s, t) => go(() => matchPay(s.id, t.id), `${v.nameOf(s.user_id)} is paid and matched.`)} onUnmatch={(s) => go(() => undoLine(s.bank_txn_id), 'The match is undone.')}
     onReopen={() => confirm('Open this month again? The payslips go back to draft and the books are undone.') && go(async () => { must(await supabase.rpc('payroll_run_reopen', { p_run: shown.id })); setPick('now'); }, 'The month is open again.')} />{sheets}</>);
 
@@ -136,7 +140,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const waiting = d.cases.filter(x => x.status === 'submitted').length, slow = d.cases.filter(x => x.status === 'inProgress' && x.meta?.terms?.start_date <= v.now.end).length, starters = [slow > 0 && [`${plural(slow, 'new starter')} who should be in this month`, 'The form is not finished, so they will not be paid yet.'], waiting > 0 && [`${plural(waiting, 'new starter')} to check`, 'They are not in this month until you approve them.'], d.changes.length > 0 && [`${plural(d.changes.length, 'change')} to someone's details`, 'Say yes or no before you send the payments.']].filter(Boolean);
   const setup = [!e.paye_reference && ['ServOS is not set up with HMRC yet', 'Register before the first payday, then add the PAYE reference.'], !e.insurance_expires && ["No employers' liability insurance date", 'The law asks for it from the first day someone is employed.'],
     e.insurance_expires && e.insurance_expires < v.now.payday && ["The employers' liability insurance runs out before payday", at(e.insurance_expires)]].filter(Boolean);
-  return wrap(<>
+  return wrap(<>{top}
     <div className="flex items-end justify-between gap-4 flex-wrap"><div><h2 className="text-[24px] font-bold text-paper">{v.now.name}</h2><div className="text-[15px] text-muted">Work from {at(v.now.start)} to {at(v.now.end)}. Payday is {at(v.now.payday, withDay)}.</div></div>{picker}</div>
     {rows.length === 0 ? <Card><Line icon={Info} title="Nobody is on the payroll yet" sub="Add each person's pay, tax code and start date."><Go onClick={() => setTab('people')}>Add people</Go></Line></Card> : <>
       <Totals t={t} due={due} />
@@ -151,7 +155,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
     </>}
     {asking && <MoneyModal title={`Approve ${v.now.name}?`} sub={`${plural(t.people, 'person', 'people')}, paid on ${at(v.now.payday)}`} onClose={() => setAsking(false)}>
       <Sums rows={[['To pay staff', t.toPay], ['To pay HMRC', t.hmrc], ['To pay the pension', t.pension]]} total={['Leaves the bank in all', t.toPay + t.hmrc + t.pension]} />
-      <ul className="mt-4 space-y-1.5 text-[15px] text-paper list-disc pl-5"><li>Everyone sees their own payslip straight away.</li><li>The hours, days off and claims in it are locked.</li><li>It goes into the books. You send the money yourself.</li>{today < v.now.end && <li>The month runs to {at(v.now.end)}. Anything after today goes into next month.</li>}<li>HMRC must be told about this pay by payday. ServOS cannot send it for you yet.</li></ul>
+      <ul className="mt-4 space-y-1.5 text-[15px] text-paper list-disc pl-5"><li>Everyone sees their own payslip straight away.</li><li>The hours, days off and claims in it are locked.</li><li>It goes into the books. You send the money yourself.</li>{today < v.now.end && <li>The month runs to {at(v.now.end)}. Anything after today goes into next month.</li>}<li>HMRC must be told by payday. You send that on the next page.</li></ul>
       <div className="mt-5 flex gap-2"><Go disabled={busy} onClick={approve}>{busy ? 'Approving' : 'Approve'}</Go><Plain onClick={() => setAsking(false)}>Not yet</Plain></div></MoneyModal>}
     {sheets}</>);
 }
@@ -166,7 +170,7 @@ function PersonRow({ id, name, s, onClick }) {
     <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper">{name}</span><span className="block text-[14px] text-muted">{s ? about(s) || `${gbp(s.gross)} before tax` : 'Cannot be worked out yet'}</span></span>
     {s && <span className="text-right"><span className="block text-[16px] font-semibold text-paper tabular-nums">{gbp(s.toPay)}</span><span className="block text-[13px] text-muted tabular-nums">{gbp(s.gross)} before tax</span></span>}</button>;
 }
-function Approved({ onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
+function Approved({ today, go, reload, onTell, onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
   const list = d.slips.filter(s => s.run_id === run.id), p = periodFor(run.period_end, d.startDay, d.employer.payday || 26), sum = (k) => Math.round(list.reduce((n, s) => n + Number(s[k] || 0), 0) * 100) / 100;
   const t = { people: list.length, toPay: sum('to_pay'), expenses: sum('expenses'), allowance: Number(run.allowance), pension: sum('pension_employee') + sum('pension_employer'),
     hmrc: sum('tax') + sum('employee_ni') + sum('loans') + sum('employer_ni') - Number(run.allowance), cost: sum('gross') + sum('employer_ni') - Number(run.allowance) + sum('pension_employer') };
@@ -174,6 +178,7 @@ function Approved({ onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onM
   return <>
     <div className="flex items-end justify-between gap-4 flex-wrap"><div><h2 className="text-[24px] font-bold text-paper">{p.name}</h2><div className="text-[15px] text-muted">Approved by {d.profiles.find(x => x.id === run.approved_by)?.display_name || 'someone'} on {at(run.approved_at)}. {left.length ? `Send the payments on ${at(run.payday, withDay)}.` : 'Everyone is paid.'}</div></div>{picker}</div>
     <Totals t={t} due={payBy({ ...p, payday: run.payday })} />
+    <HmrcMonth run={run} d={d} v={v} due={{ amount: t.hmrc, by: payBy({ ...p, payday: run.payday }).hmrc }} busy={busy} go={go} onPeople={onPeople} onSend={onTell} reload={reload} />
     <section><H count={toSend.length}>Payslips</H><Card><Line icon={toSend.length ? Info : CheckCircle2} tone={toSend.length ? undefined : 'ok'} title={toSend.length ? 'Send the payslips' : 'Everyone has been sent their payslip'}
       sub={toSend.length ? `Each person gets an email with a button to open their own. ${toSend.length < list.length ? `Still to send: ${toSend.map(s => v.nameOf(s.user_id)).join(', ')}.` : 'The email has no pay in it.'}` : `Last sent ${at(list.map(s => s.sent_at).sort().pop())}.`}>{toSend.length > 0 && <Go disabled={busy} onClick={() => onSend(toSend.map(s => s.user_id))}>{busy ? 'Sending' : `Send ${plural(toSend.length, 'payslip')}`}</Go>}</Line></Card></section>
     <section><H count={left.length}>Payments to send</H><Card>{list.map(s => {
@@ -195,13 +200,16 @@ function People({ d, onOpen, onCase }) {
 }
 
 function SetUp({ d, owner, onSaved, onGo }) {
-  const [f, setF] = useState(d.employer), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [log, setLog] = useState([]);
+  const [f, setF] = useState(d.employer), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [log, setLog] = useState([]), [test, setTest] = useState(false);
   useEffect(() => { if (owner) supabase.from('payroll_log').select('*').order('at', { ascending: false }).limit(15).then(({ data }) => setLog(data || [])); }, [owner]);
   const text = (k, x = {}) => <input className={field} value={f[k] ?? ''} onChange={e => setF({ ...f, [k]: e.target.value })} {...x} />;
   const save = async () => {
     const n = (x) => Number.isInteger(Number(x)) && Number(x) >= 1 && Number(x) <= 31;
     if (!n(f.payday) || !n(f.claims_by)) { setErr('Payday and the last day for expenses must be a day from 1 to 31.'); return; }
     const p = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x === '' ? null : x])); p.payday = Number(f.payday); p.claims_by = Number(f.claims_by);
+    const bad = p.paye_reference && !splitPaye(p.paye_reference) ? 'The PAYE reference should look like 123/AB456.' : p.accounts_office_ref && !accountsRef(p.accounts_office_ref) ? 'The Accounts Office reference should look like 123PA00012345.' : p.hmrc_vendor_id && !/^\d{4}$/.test(p.hmrc_vendor_id.trim()) ? 'The vendor ID is four numbers.' : '';
+    if (bad) { setErr(bad); return; }
+    if (p.paye_reference) { const x = splitPaye(p.paye_reference); p.paye_reference = `${x.office}/${x.ref}`; } if (p.accounts_office_ref) p.accounts_office_ref = accountsRef(p.accounts_office_ref); if (p.hmrc_vendor_id) p.hmrc_vendor_id = p.hmrc_vendor_id.trim();
     setBusy(true); setErr(''); const { error } = await supabase.rpc('payroll_employer_save', { p }); setBusy(false);
     if (error) setErr(error.message); else onSaved('Saved.');
   };
@@ -209,9 +217,10 @@ function SetUp({ d, owner, onSaved, onGo }) {
   return <>
     <section><H>HMRC</H><Card><div className="p-4 lg:p-5 grid grid-cols-2 gap-x-4 gap-y-4">
       <F label="Company name, as registered" wide>{text('legal_name')}</F><F label="PAYE reference" hint="Three numbers, a slash, then letters and numbers.">{text('paye_reference')}</F><F label="Accounts Office reference" hint="You pay HMRC with this one.">{text('accounts_office_ref')}</F>
-      <F label="Registered on">{text('registered_on', { type: 'date' })}</F>
+      <F label="Registered on">{text('registered_on', { type: 'date' })}</F><F label="Vendor ID" hint="Four numbers from HMRC's software team, by email.">{text('hmrc_vendor_id', { inputMode: 'numeric' })}</F>
       <label className="col-span-2 flex gap-2.5 items-start text-[15px] text-paper"><input type="checkbox" className="mt-1" checked={f.claim_allowance !== false} onChange={e => setF({ ...f, claim_allowance: e.target.checked })} /><span>Claim the Employment Allowance<span className="block text-[13px] text-muted">Takes up to £10,500 a year off employer National Insurance. Connected companies share one claim, so switch it off here if POSUP claims it.</span></span></label>
-      <div className="col-span-2 text-[14px] text-muted">Not registered yet? <a className="underline text-paper" href="https://www.gov.uk/register-employer" target="_blank" rel="noreferrer">Register as an employer on GOV.UK</a>. The numbers come in the post.</div></div></Card></section>
+      <div className="col-span-2 text-[14px] text-muted">Not registered yet? <a className="underline text-paper" href="https://www.gov.uk/register-employer" target="_blank" rel="noreferrer">Register as an employer on GOV.UK</a>. The numbers come in the post.</div>
+      <div className="col-span-2"><Plain onClick={() => setTest(true)}>Test the connection to HMRC</Plain></div></div></Card>{test && <HmrcTestService vendor={d.employer.hmrc_vendor_id} onClose={() => setTest(false)} />}</section>
     <section><H>Dates and cover</H><Card><div className="p-4 lg:p-5 grid grid-cols-2 gap-x-4 gap-y-4">
       <F label="Payday, day of the month" hint="Moves to the working day before if it is a weekend or bank holiday.">{text('payday', { inputMode: 'numeric' })}</F><F label="Send expenses by, day of the month" hint="Staff see this on My Account.">{text('claims_by', { inputMode: 'numeric' })}</F>
       <F label="Pension provider">{text('pension_provider')}</F><F label="Pension reference">{text('pension_ref')}</F><F label="Employers' liability insurance ends on">{text('insurance_expires', { type: 'date' })}</F></div></Card></section>

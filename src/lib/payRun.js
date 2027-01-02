@@ -1,6 +1,8 @@
 // Gathers one pay month: who is in it, which hours, days off and claims it
 // pays for, and what needs looking at first. The sums are in ukPay.js.
 import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI, niLetterFor } from './ukPay.js';
+import { bankHolidays } from '../../supabase/functions/_shared/bankDays.js';
+export { bankHolidays };
 
 const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -9,18 +11,6 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 
 /** The owner, and editors the owner switched on. The database checks it too. */
 export const canSeePay = (p) => p?.role === 'owner' || (p?.role === 'editor' && !!p?.pay_access);
-
-/** Bank holidays in England, worked out, so payday never lands on one. */
-export function bankHolidays(y) {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
-  const k = Math.floor((a + 11 * h) / 319), l = (2 * e + 2 * Math.floor(c / 4) - (c % 4) - h + k + 32) % 7;
-  const m = Math.floor((h - k + l + 90) / 25), easter = `${y}-${pad(m)}-${pad((h - k + l + m + 19) % 32)}`;
-  const first = (mm) => { let d = `${y}-${pad(mm)}-01`; while (weekday(d) !== 1) d = addDays(d, 1); return d; };
-  const last = (mm) => { let d = `${y}-${pad(mm)}-31`; while (weekday(d) !== 1) d = addDays(d, -1); return d; };
-  const out = [addDays(easter, -2), addDays(easter, 1), first(5), last(5), last(8)];
-  for (const d of [`${y}-01-01`, `${y}-12-25`, `${y}-12-26`]) { let x = d; while (weekday(x) > 5 || out.includes(x)) x = addDays(x, 1); out.push(x); }
-  return out.sort();
-}
 
 /** The pay month a date is in. Starting on the 27th, January is 27 December to 26 January. */
 export function periodFor(date, startDay, payday) {
@@ -41,7 +31,7 @@ export function firstPayYear(start, runs, startDay, payday) {
 /** The month to work on: the open one, else the first one nobody has approved.
  *  A missed month is never skipped while someone was employed in it. */
 export function currentPeriod(runs, today, startDay, payday, people = []) {
-  const open = runs.find(r => r.status === 'draft'), at = (d) => periodFor(d, startDay, payday);
+  const open = runs.filter(r => r.status === 'draft').sort((a, b) => a.period_end.localeCompare(b.period_end))[0], at = (d) => periodFor(d, startDay, payday);
   if (open) return at(open.period_end);
   const now = at(today), last = runs.filter(r => r.status === 'approved').map(r => r.period_end).sort().pop();
   const on = people.filter(p => p.active && p.pay_from), first = on.map(p => p.pay_from).sort()[0];
@@ -134,9 +124,11 @@ export function personMonth(person, period, ctx) {
   const average = hourly && person.hours_vary && holidayStart ? averageWeekHours(punches.filter(x => x.user_id === id && x.status === 'approved'), holidayStart) : 0;
   const ty = before.filter(s => s.tax_year === period.year), ytd = (k) => r2(ty.reduce((s, x) => s + Number(x[k] || 0), 0));
   const regulars = regularsDue(person, period, before, adjust.skip), all = [...regulars.filter(g => g.now).map(g => ({ label: g.label, amount: g.now, taxed: g.taxed, note: g.note })), ...extras];
+  // Once a director, the yearly sums stay until 5 April, even if they stop being one.
+  const led = ty.find(s => s.detail?.director), director = !!person.director || !!led, directorFrom = (person.director ? person.director_from : led?.detail.directorFrom) || null;
   let slip;
   try {
-    slip = payslip({ ...person, work_days: work, in_pension: person.pension === 'in', director_weeks: directorWeeks(person.director_from, period.year) }, {
+    slip = payslip({ ...person, director, work_days: work, in_pension: person.pension === 'in', director_weeks: directorWeeks(directorFrom, period.year) }, {
       payday: period.payday, periodDays: workingDays(period.start, period.end, work),
       employedDays: workingDays(from > period.start ? from : period.start, to, work),
       hours: !hourly ? 0 : adjust.hours != null ? Number(adjust.hours) : r2(due.reduce((s, x) => s + Number(x.worked_minutes || 0), 0) / 60),
@@ -150,7 +142,7 @@ export function personMonth(person, period, ctx) {
   slip.sickDates = off.sick.map(x => x.d); slip.holidayDates = off.holiday.map(x => x.d);
   const e = ctx.employer || {};
   slip.print = { employer: e.legal_name || 'SERVOS APP LIMITED', payeRef: e.paye_reference || '', name: person.legal_name || profile.display_name || '', ni: person.ni_number || '', start: period.start, end: period.end, payday: period.payday, month: period.name };
-  slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter;
+  slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter; slip.director = director; slip.directorFrom = directorFrom; slip.loanPlan = person.student_loan || null;
   slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: r2(ytd('pension_employee') + slip.pensionEmployee) };
   const wage = hourly ? Number(person.hourly_rate) : weekly ? Number(person.annual_salary) / (52 * weekly) : 0, min = minimumWage(person.dob, period.start);
   if (min && wage < min && !person.director) stop.push(`£${(Math.floor(wage * 100 + 1e-6) / 100).toFixed(2)} an hour is under the minimum wage of £${min.toFixed(2)}.`);
