@@ -15,6 +15,7 @@ describe('dates', () => {
     expect(currentPeriod([], '2027-01-10', 27, 26).name).toBe('January 2027');
     expect(currentPeriod([{ status: 'approved', period_end: '2027-01-26' }], '2027-01-25', 27, 26).name).toBe('February 2027');
   });
+  it('takes the earliest month that is open', () => expect(currentPeriod([{ status: 'draft', period_end: '2027-02-26' }, { status: 'draft', period_end: '2027-01-26' }], '2027-03-01', 27, 26).name).toBe('January 2027'));
   it('never skips a month someone was employed in', () => {
     const who = [{ active: true, pay_from: '2027-01-04' }], jan1 = [{ status: 'approved', period_end: '2027-01-26' }];
     expect(currentPeriod([], '2027-03-10', 27, 26, who).name).toBe('January 2027');
@@ -27,6 +28,13 @@ describe('dates', () => {
 });
 
 describe('a person in a month', () => {
+  it('stays on the yearly National Insurance sums after they stop being a director', () => {
+    const boss = { ...sam, annual_salary: 48000, pension: 'out', director: true, director_from: '2024-01-01' }, feb = periodFor('2027-02-10', 27, 26);
+    const first = personMonth(boss, jan, {}).slip, was = { user_id: 's', payday: '2027-01-26', tax_year: 2026, gross: first.gross, tax: first.tax, employee_ni: first.employeeNi, employer_ni: first.employerNi, detail: first };
+    const now = personMonth({ ...boss, director: false, director_from: null }, feb, { slips: [was] }).slip;
+    expect(now).toMatchObject({ employeeNi: 0, employerNi: 450, director: true, directorFrom: '2024-01-01' });
+    expect(personMonth({ ...boss, director: false }, feb, { slips: [{ ...was, tax_year: 2025 }] }).slip.director).toBe(false);   // a new tax year starts clean
+  });
   it('pays approved hours once, and says what is not approved', () => {
     const punches = [shift('1', '2027-01-04', 8), shift('2', '2027-01-05', 8), shift('3', '2027-01-06', 8, 'complete'), shift('4', '2027-01-07', 8), shift('0', '2026-12-20', 8)];
     const r = personMonth(ash, jan, { punches, paid: new Set(['hours:2']) });

@@ -95,7 +95,7 @@ export const taxWeek = (d, year) => Math.floor((Date.parse(`${d}T00:00:00Z`) - D
 function directorOf(slips, was, p) {
   const s = slips[slips.length - 1], d = s?.detail;
   if (d && typeof d.director === 'boolean') return { is: d.director, from: d.directorFrom || null };
-  return !s && was?.director ? was.director : { is: !!p.director, from: p.director_from || null };
+  return was?.director || { is: !!p.director, from: p.director_from || null };
 }
 
 /** National Insurance this year, one line for each letter used. slips in payday order. */
@@ -347,7 +347,7 @@ export function monthState(ctx) {
   const { run, messages = [] } = ctx, mine = messages.filter(m => m.run_id === run.id && m.kind === 'fps').sort((a, b) => String(b.sent_at).localeCompare(String(a.sent_at)));
   const open = mine.find(m => ['sending', 'waiting', 'unsure'].includes(m.status) && m.mode === 'live'), report = payReport(ctx), good = mine.find(m => m.status === 'accepted' && ['live', 'other'].includes(m.mode));
   const bad = mine.find(m => ['rejected', 'failed'].includes(m.status) && m.mode === 'live' && (!good || m.sent_at > good.sent_at));
-  return { report, open, good, bad, test: mine.find(m => m.mode === 'til'), state: open ? (open.status === 'unsure' ? 'unsure' : 'waiting') : good && report.nothing ? 'done' : good ? 'changed' : 'todo' };
+  return { report, open, good, bad: good && report.nothing ? undefined : bad, test: mine.find(m => m.mode === 'til'), state: open ? (open.status === 'unsure' ? 'unsure' : 'waiting') : good && report.nothing ? 'done' : good ? 'changed' : 'todo' };
 }
 
 /** The Employment Allowance: what HMRC has been told this year against what we want. Undefined means nothing to say. */

@@ -140,6 +140,12 @@ describe('what the review found (1 Jan 2027)', () => {
     const feb = slip('p1', 11, { employee_ni: -116.16, employer_ni: -312.45, detail: { taxCode: '1257L', niLetter: 'A', director: true, directorFrom: '2024-01-01' } }), x = payReport(ctx(run(11), [...s, feb], { people: now, messages: [m1] })).people[0];
     expect(x.director).toEqual({ week: null }); expect(x.ytd.ni.A).toMatchObject({ gross: 5000, lel: 0, pt: 0, uel: 0, ee: 0, er: 0 });
   });
+  it('says nothing about an old failure once HMRC has the month, and keeps an old payslip as it was sent', () => {
+    const s = [slip('p1', 10)], m1 = told(run(10), s, [person('p1')]), failed = { ...m1, id: 'z', status: 'failed', sent_at: '2027-01-28' };
+    expect(monthState(ctx(run(10), s, { people: [person('p1')], messages: [m1, failed] }))).toMatchObject({ state: 'done', bad: undefined });
+    expect(monthState(ctx(run(10), [slip('p1', 10, { gross: 2600 })], { people: [person('p1')], messages: [m1, failed] })).bad).toBeTruthy();
+    expect(monthState(ctx(run(10), s, { people: [person('p1', { director: true, director_from: '2024-01-01' })], messages: [m1] })).state).toBe('done');
+  });
   it('goes by the day in London', () => {
     expect(ukToday(new Date('2027-01-27T01:00:00Z'))).toBe('2027-01-27'); expect(ukToday(new Date('2027-06-25T23:30:00Z'))).toBe('2027-06-26');
   });

@@ -81,6 +81,24 @@ begin
   insert into payroll_log (actor_id, what) values (auth.uid(), 'Checked the PAYE account: HMRC ' || case when p_got then 'has' else 'does not have' end || ' the report sent on ' || to_char(m.sent_at,'FMDD FMMonth YYYY'));
 end $$;
 
+-- As in 155, but only an EARLIER open month stops this one. Putting January right means
+-- opening February and then January, and with both open neither could be saved.
+create or replace function public.payroll_run_start(p_tax_year int, p_tax_month int, p_start date, p_end date, p_payday date) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare r uuid;
+begin
+  perform payroll_check();
+  if p_end < p_start then raise exception 'The pay month ends before it starts.'; end if;
+  if exists (select 1 from payroll_runs where status = 'draft' and company = 'UK' and (tax_year, tax_month) < (p_tax_year, p_tax_month)) then
+    raise exception 'An earlier month is still open. Approve that one first.'; end if;
+  if exists (select 1 from payroll_runs where status = 'approved' and company = 'UK' and (tax_year, tax_month) > (p_tax_year, p_tax_month)) then
+    raise exception 'A later month is already approved, so this one cannot be started.'; end if;
+  insert into payroll_runs (tax_year, tax_month, period_start, period_end, payday, created_by) values (p_tax_year, p_tax_month, p_start, p_end, p_payday, auth.uid())
+    on conflict (company, tax_year, tax_month) do update set payday = case when payroll_runs.status = 'draft' then excluded.payday else payroll_runs.payday end
+    returning id into r;
+  return r;
+end $$;
+
 -- As in 155, but the payroll number cannot be changed from outside.
 create or replace function public.payroll_person_save(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
@@ -121,6 +139,8 @@ do $$ begin
   revoke all on function public.hmrc_run_guard() from public, anon, authenticated;
   revoke all on function public.hmrc_settle(uuid, boolean) from public, anon;
   grant execute on function public.hmrc_settle(uuid, boolean) to authenticated, service_role;
+  revoke all on function public.payroll_run_start(int,int,date,date,date) from public, anon;
+  grant execute on function public.payroll_run_start(int,int,date,date,date) to authenticated, service_role;
   revoke all on function public.payroll_person_save(jsonb) from public, anon;
   grant execute on function public.payroll_person_save(jsonb) to authenticated, service_role;
   revoke all on function public.payroll_employer_save(jsonb) from public, anon;
