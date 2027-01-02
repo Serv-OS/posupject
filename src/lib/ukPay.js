@@ -8,6 +8,8 @@
 //  * Student loans: HMRC "Collection of student loans from 6 April 2026"
 //  * Holiday, sick pay, pension, minimum wage: GOV.UK and The Pensions Regulator
 
+import { BANDS } from '../../supabase/functions/_shared/pension.js';
+
 const p = (pounds) => Math.round(Number(pounds || 0) * 100);
 const gbp = (pence) => pence / 100;
 const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
@@ -30,7 +32,7 @@ export const TAX_YEARS = {
     },
     allowance: 10500,
     loans: { 1: [26900, 9], 2: [29385, 9], 4: [33795, 9], 5: [25000, 9], pg: [21000, 6] },
-    pension: { lower: 520, trigger: 833, upper: 4189 },
+    pension: BANDS[2026],
     ssp: { week: 123.25, share: 80 },
     defaultCode: '1257L',
   },
@@ -201,9 +203,8 @@ export function pensionFor(pay, { employeePct = 5, employerPct = 3, year = 2026 
 export function pensionDuty({ dob, pay, payday, year = 2026 }) {
   if (!dob) return 'unknown';
   const a = ageOn(dob, payday), P = TAX_YEARS[year].pension;
-  if (a >= 66) return 'check_age';                      // State Pension age is moving from 66 to 67
-  if (a >= 22 && Number(pay) > P.trigger) return 'must_join';
-  return a >= 16 ? 'can_ask' : 'none';
+  if (a >= 22 && payday < pensionDate(dob) && Number(pay) > P.trigger) return 'must_join';
+  return a >= 16 && a < 75 ? 'can_ask' : 'none';
 }
 
 // ── Minimum wage ────────────────────────────────────────────────────────────
@@ -275,7 +276,8 @@ export const averageWeekFrom = (months) => (months.length ? (months.reduce((s, v
  * person: pay_type salary|hourly, annual_salary, hourly_rate, weekly_hours, work_days,
  *   tax_code, ni_letter, student_loan, postgrad_loan, director, director_weeks, in_pension
  * month: { payday, periodDays, employedDays, hours, holidayDays, sickDays, unpaidDays, averageWeek,
- *   averageDayHours, fullSickDays, extras:[{label, amount, taxed}], expenses }
+ *   averageDayHours, fullSickDays, extras:[{label, amount, taxed}], expenses,
+ *   pensionBack: { employee, employer }, paid back because they left in the first month }
  * before: this tax year so far, here: { pay, tax, employeeNi, employerNi }, and p45: { pay, tax }
  */
 export function payslip(person, month, before = {}, p45 = {}) {
@@ -313,11 +315,13 @@ export function payslip(person, month, before = {}, p45 = {}) {
     : employeeNi({ pay: gross, letter: person.ni_letter, year });
   const loan = loanFor(person.student_loan, gross, year), pgLoan = person.postgrad_loan ? loanFor('pg', gross, year) : 0;
   const pension = person.in_pension ? pensionFor(gross, { year }) : { earnings: 0, employee: 0, relief: 0, employer: 0 };
+  const back = { employee: r2(month.pensionBack?.employee), employer: r2(month.pensionBack?.employer) };
   const after = (month.extras || []).filter(x => x.taxed === false).map(x => ({ label: x.label || 'Taken off', amount: r2(x.amount), note: x.note }));
   const expenses = r2(month.expenses || 0);
-  const net = r2(gross - tax - ni.employee - loan - pgLoan - pension.employee + after.reduce((s, x) => s + x.amount, 0));
+  const net = r2(gross - tax - ni.employee - loan - pgLoan - pension.employee + back.employee + after.reduce((s, x) => s + x.amount, 0));
   return { taxYear: year, taxMonth, lines, gross, tax, employeeNi: ni.employee, employerNi: ni.employer, loan, pgLoan, ssp,
-    pensionEarnings: pension.earnings, pensionEmployee: pension.employee, pensionRelief: pension.relief, pensionEmployer: pension.employer,
+    pensionEarnings: pension.earnings, pensionEmployee: r2(pension.employee - back.employee), pensionRelief: pension.relief, pensionEmployer: r2(pension.employer - back.employer),
+    ...(back.employee || back.employer ? { pensionBack: back } : {}),
     after, net, expenses, toPay: r2(net + expenses), dayPay: r2(dayPay),
     hours: r2(month.hours || 0), holidayDays: hol, sickDays: sick + full, fullSickDays: full, unpaidDays: off };
 }
@@ -330,7 +334,9 @@ export function runTotals(slips, { allowanceLeft = 0 } = {}) {
     net: sum('net'), expenses: sum('expenses'), toPay: sum('toPay') };
   t.allowance = Math.max(0, Math.min(t.employerNi, r2(allowanceLeft)));
   t.hmrc = r2(t.tax + t.employeeNi + t.loans + t.employerNi - t.allowance);
-  t.pension = r2(t.pensionEmployee + t.pensionEmployer);
+  // What Nest is owed. Money paid back to someone who left comes back from Nest on its own.
+  t.pensionBack = r2(slips.reduce((s, x) => s + (x.pensionBack ? x.pensionBack.employee + x.pensionBack.employer : 0), 0));
+  t.pension = r2(t.pensionEmployee + t.pensionEmployer + t.pensionBack);
   t.cost = r2(t.gross + t.employerNi - t.allowance + t.pensionEmployer);
   return t;
 }

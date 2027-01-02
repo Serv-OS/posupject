@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { bankHolidays, periodFor, currentPeriod, directorWeeks, averageWeekHours, regularsDue, personMonth, buildMonth, slipRow, payBy, allowanceLeft } from './payRun.js';
 
 const jan = periodFor('2027-01-10', 27, 26);
-const sam = { user_id: 's', active: true, pay_type: 'salary', annual_salary: 30000, weekly_hours: 40, tax_code: '1257L M1', ni_letter: 'A', dob: '1990-02-01', pay_from: '2026-12-27', pension: 'in', ni_number: 'x', sort_code: '1', account_number: '2' };
+const sam = { user_id: 's', active: true, pay_type: 'salary', annual_salary: 30000, weekly_hours: 40, tax_code: '1257L M1', ni_letter: 'A', dob: '1990-02-01', pay_from: '2026-12-27', ni_number: 'x', sort_code: '1', account_number: '2' };
 const ash = { ...sam, user_id: 'a', pay_type: 'hourly', hourly_rate: 14, annual_salary: null };
 const shift = (id, d, h, status = 'approved', user_id = 'a') => ({ id, user_id, business_date: d, worked_minutes: h * 60, status });
 const off = (id, type, a, b = a, x = {}) => ({ id, user_id: 'a', type, status: 'approved', start_date: a, end_date: b, ...x });
@@ -29,7 +29,7 @@ describe('dates', () => {
 
 describe('a person in a month', () => {
   it('stays on the yearly National Insurance sums after they stop being a director', () => {
-    const boss = { ...sam, annual_salary: 48000, pension: 'out', director: true, director_from: '2024-01-01' }, feb = periodFor('2027-02-10', 27, 26);
+    const boss = { ...sam, annual_salary: 48000, director: true, director_from: '2024-01-01' }, feb = periodFor('2027-02-10', 27, 26);
     const first = personMonth(boss, jan, {}).slip, was = { user_id: 's', payday: '2027-01-26', tax_year: 2026, gross: first.gross, tax: first.tax, employee_ni: first.employeeNi, employer_ni: first.employerNi, detail: first };
     const now = personMonth({ ...boss, director: false, director_from: null }, feb, { slips: [was] }).slip;
     expect(now).toMatchObject({ employeeNi: 0, employerNi: 450, director: true, directorFrom: '2024-01-01' });
@@ -76,8 +76,8 @@ describe('a person in a month', () => {
     expect(personMonth(sam, periodFor('2027-04-20', 27, 26), {}).stop.join()).toMatch(/not loaded/);
   });
   it('says when someone must join a pension or bring a fit note', () => {
-    const r = personMonth({ ...sam, pension: 'check' }, jan, { leave: [{ ...off('s', 'sick', '2027-01-04', '2027-01-13'), user_id: 's' }] });
-    expect(r.check.join()).toMatch(/must go into a pension/); expect(r.check.join()).toMatch(/fit note/);
+    const r = personMonth(sam, jan, { leave: [{ ...off('s', 'sick', '2027-01-04', '2027-01-13'), user_id: 's' }] });
+    expect(r.check.join()).toMatch(/in the pension from 6 January 2027/); expect(r.check.join()).toMatch(/fit note/);
   });
 });
 

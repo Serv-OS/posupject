@@ -1,6 +1,8 @@
 // Gathers one pay month: who is in it, which hours, days off and claims it
 // pays for, and what needs looking at first. The sums are in ukPay.js.
-import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI, niLetterFor } from './ukPay.js';
+import { TAX_YEARS, NI_LETTERS, addDays, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI, niLetterFor } from './ukPay.js';
+import { dutiesStart, joinsNow, pensionState } from './pension.js';
+import { longDate } from '../../supabase/functions/_shared/pension.js';
 import { bankHolidays } from '../../supabase/functions/_shared/bankDays.js';
 export { bankHolidays };
 
@@ -73,7 +75,7 @@ export function regularsDue(person, period, before = [], skip = []) {
 /** One person's month. Returns the payslip, what it pays for, and what to check.
  *  stop: cannot be approved until fixed. check: worth a look. */
 export function personMonth(person, period, ctx) {
-  const { profile = {}, punches = [], leave = [], expenses = [], paid = new Set(), slips = [], extras = [], adjust = {} } = ctx;
+  const { profile = {}, punches = [], leave = [], expenses = [], paid = new Set(), slips = [], extras = [], adjust = {}, pension = [], start = null } = ctx;
   const stop = [], check = [], items = [], work = profile.work_days?.length ? profile.work_days : MON_FRI;
   const id = person.user_id, hourly = person.pay_type === 'hourly', perWeek = work.length, weekly = Number(person.weekly_hours || 0);
   const from = person.pay_from, to = person.leave_on && person.leave_on < period.end ? person.leave_on : period.end;
@@ -126,32 +128,37 @@ export function personMonth(person, period, ctx) {
   const regulars = regularsDue(person, period, before, adjust.skip), all = [...regulars.filter(g => g.now).map(g => ({ label: g.label, amount: g.now, taxed: g.taxed, note: g.note })), ...extras];
   // Once a director, the yearly sums stay until 5 April, even if they stop being one.
   const led = ty.find(s => s.detail?.director), director = !!person.director || !!led, directorFrom = (person.director ? person.director_from : led?.detail.directorFrom) || null;
-  let slip;
+  // What was written down after this payday belongs to the next one.
+  const was = pensionState(before.filter(s => s.payday < period.payday), pension.filter(e => e.user_id === id && !(['opted_out', 'stopped'].includes(e.kind) && e.on_date > period.payday)));
+  const back = was.owed && from <= to ? was.owed : null;
+  let slip, joins = null;
   try {
-    slip = payslip({ ...person, director, work_days: work, in_pension: person.pension === 'in', director_weeks: directorWeeks(directorFrom, period.year) }, {
+    const sums = (in_pension) => payslip({ ...person, director, work_days: work, in_pension, director_weeks: directorWeeks(directorFrom, period.year) }, {
       payday: period.payday, periodDays: workingDays(period.start, period.end, work),
       employedDays: workingDays(from > period.start ? from : period.start, to, work),
       hours: !hourly ? 0 : adjust.hours != null ? Number(adjust.hours) : r2(due.reduce((s, x) => s + Number(x.worked_minutes || 0), 0) / 60),
       basic: hourly ? null : adjust.basic ?? null, why: adjust.why || '',
       holidayDays: sum(off.holiday), sickDays: sickNow, unpaidDays: sum(off.unpaid), averageWeek, averageDayHours: average / perWeek,
-      fullSickDays: Math.max(0, Number(person.full_sick_days || 0) - fullUsed), extras: all, expenses: r2(claims.reduce((s, x) => s + Number(x.total), 0)),
+      fullSickDays: Math.max(0, Number(person.full_sick_days || 0) - fullUsed), extras: all, expenses: r2(claims.reduce((s, x) => s + Number(x.total), 0)), pensionBack: back,
     }, { pay: ytd('gross'), tax: ytd('tax'), employeeNi: ytd('employee_ni'), employerNi: ytd('employer_ni') }, person.p45_year === period.year ? { pay: person.p45_pay, tax: person.p45_tax } : {});
+    slip = sums(was.in);
+    joins = joinsNow({ person, state: was, gross: slip.gross, payday: period.payday, prev: before.filter(s => s.payday < period.payday).at(-1), start: start || person.pay_from });
+    if (joins) slip = sums(true);
   } catch (e) { stop.push(e.message); return { person, slip: null, items, stop, check }; }
 
+  if (joins) { slip.pensionJoin = joins; check.push(joins.type === 'AE' ? `The law puts them in the pension from ${longDate(joins.date)}: 5% from them, 3% from us.` : `They asked to join the pension, so they are in from ${longDate(joins.date)}.`); }
+  if (slip.pensionBack) { slip.pensionBack.join = back.join; check.push(`They opted out of the pension, so this pays back the £${back.employee.toFixed(2)} taken from them.`); }
   slip.regulars = regulars.filter(g => g.now).map(g => ({ id: g.id, amount: g.now })); slip.adjust = adjust; slip.message = adjust.message || '';
   slip.sickDates = off.sick.map(x => x.d); slip.holidayDates = off.holiday.map(x => x.d);
   const e = ctx.employer || {};
   slip.print = { employer: e.legal_name || 'SERVOS APP LIMITED', payeRef: e.paye_reference || '', name: person.legal_name || profile.display_name || '', ni: person.ni_number || '', start: period.start, end: period.end, payday: period.payday, month: period.name };
   slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter; slip.director = director; slip.directorFrom = directorFrom; slip.loanPlan = person.student_loan || null;
-  slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: r2(ytd('pension_employee') + slip.pensionEmployee) };
+  slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: Math.max(0, r2(ytd('pension_employee') + slip.pensionEmployee)) };
   const wage = hourly ? Number(person.hourly_rate) : weekly ? Number(person.annual_salary) / (52 * weekly) : 0, min = minimumWage(person.dob, period.start);
   if (min && wage < min && !person.director) stop.push(`£${(Math.floor(wage * 100 + 1e-6) / 100).toFixed(2)} an hour is under the minimum wage of £${min.toFixed(2)}.`);
   const beforeTax = -all.filter(x => x.taxed !== false && x.amount < 0).reduce((s, x) => s + Number(x.amount), 0), monthHours = hourly ? slip.hours : weekly * 52 / 12;
   if (min && beforeTax && monthHours && !person.director && wage >= min && wage - beforeTax / monthHours < min) check.push('What is taken off before tax brings them under the minimum wage. That is only allowed for unpaid time.');
   if (slip.net < 0) stop.push('More is taken off than they earned.');
-  const duty = pensionDuty({ dob: person.dob, pay: slip.gross, payday: period.payday, year: period.year });
-  if (duty === 'must_join' && person.pension === 'check') check.push('The law says they must go into a pension. Join them within 6 weeks of their first day.');
-  if (duty === 'check_age' && person.pension === 'check') check.push(`They are ${ageOn(person.dob, period.payday)}. Check their State Pension age before joining them to a pension.`);
   if (!person.ni_number) check.push('No National Insurance number yet.');
   if (!person.sort_code || !person.account_number) check.push('No bank details to pay them to.');
   if (hourly && !slip.hours && !sum(off.holiday) && !sickNow) check.push('No approved hours this month.');
@@ -163,6 +170,7 @@ export const allowanceLeft = (runs, year, claiming) => (!claiming || !TAX_YEARS[
 
 /** Everyone's month. ctx.extras is { user_id: [...] }. */
 export function buildMonth(period, people, ctx) {
+  ctx = { ...ctx, start: dutiesStart(people) };
   const rows = people.filter(p => p.active && (!p.pay_from || p.pay_from <= period.end) && (!p.leave_on || p.leave_on >= period.start))
     .map(p => personMonth(p, period, { ...ctx, profile: ctx.profiles.find(x => x.id === p.user_id), extras: ctx.extras?.[p.user_id] || [], adjust: ctx.adjust?.[p.user_id] || {} }));
   return { rows, totals: runTotals(rows.filter(r => r.slip).map(r => r.slip), { allowanceLeft: allowanceLeft(ctx.runs || [], period.year, ctx.claiming) }), stopped: rows.some(r => r.stop.length) };

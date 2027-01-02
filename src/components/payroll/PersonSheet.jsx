@@ -4,6 +4,7 @@ import { MoneyModal, Go, Plain } from '../money/shared.jsx';
 import SearchSelect from '../SearchSelect.jsx';
 import { NI_LETTERS, readTaxCode, MON_FRI } from '../../lib/ukPay.js';
 import { taxYearNow } from '../../lib/payRun.js';
+import { TITLES } from '../../lib/pension.js';
 import { p45Letter } from '../../lib/starter.js';
 import { cleanNino } from '../../../supabase/functions/_shared/rti.js';
 
@@ -14,7 +15,7 @@ export function F({ label, hint, wide, children }) {
 const Head = ({ children }) => <div className="col-span-2 text-[16px] font-bold text-paper mt-4 first:mt-0">{children}</div>;
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const NUM = ['annual_salary', 'hourly_rate', 'weekly_hours', 'p45_pay', 'p45_tax', 'full_sick_days', 'leave_entitlement_days'];
-const BLANK = { active: true, pay_type: 'salary', weekly_hours: 40, tax_code: '1257L', ni_letter: 'A', pension: 'check', p45_pay: 0, p45_tax: 0, full_sick_days: 0 };
+const BLANK = { active: true, pay_type: 'salary', weekly_hours: 40, tax_code: '1257L', ni_letter: 'A', p45_pay: 0, p45_tax: 0, full_sick_days: 0 };
 
 /** Everything payroll needs to know about one person. */
 export default function PersonSheet({ person, profile, onClose, onSaved }) {
@@ -32,7 +33,7 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         : f.director && !f.director_from ? 'Add the date they became a director. National Insurance is worked out from it.' : NUM.some(k => f[k] !== '' && f[k] != null && !(Number(f[k]) >= 0)) ? 'One of the amounts is not a number.' : '';
     if (bad) { setErr(bad); return; }
     const p = { ...f, user_id: profile.id, tax_code: code, ni_number: ni, sort_code: sort, account_number: acc, p45_year: f.starter === 'p45' ? f.p45_year || taxYearNow() : null, ...(f.starter === 'p45' ? {} : { p45_pay: 0, p45_tax: 0 }) };
-    for (const k of ['regulars', 'emergency_contact', 'right_to_work', 'payroll_no']) delete p[k]; // changed elsewhere, never from here
+    for (const k of ['pension', 'regulars', 'emergency_contact', 'right_to_work', 'payroll_no']) delete p[k]; // changed elsewhere, never from here
     p.starter_code = f.starter === 'p45' ? p45Letter(code) : f.starter || null;
     for (const k of Object.keys(p)) if (p[k] === '') p[k] = null;
     for (const k of NUM) if (p[k] != null) p[k] = Number(p[k]);
@@ -56,7 +57,7 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         <Head>About them</Head>
         <F label="Full legal name" wide>{text('legal_name')}</F>
         <F label="First names" hint="HMRC wants them apart.">{text('first_names')}</F><F label="Last name">{text('last_name')}</F>
-        <F label="Job title" wide>{text('job_title')}</F>
+        <F label="Title" hint="Nest asks for it.">{pick('title', [['', 'Not set'], ...TITLES.map(t => [t, t])])}</F><F label="Job title">{text('job_title')}</F>
         <F label="Date of birth">{text('dob', { type: 'date' })}</F>
         <F label="Sex, for HMRC">{pick('gender', [['', 'Not set'], ['F', 'Female'], ['M', 'Male']])}</F>
         <F label="Home address" hint="Street, then a comma, then the town." wide>{text('address')}</F>
@@ -77,8 +78,6 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         <F label="Holiday days a year" hint="28 is the least for 5 days a week, bank holidays included.">{text('leave_entitlement_days', { inputMode: 'decimal' })}</F>
         <F label="Started work on" hint="The first year's holiday is counted from here.">{text('employed_from', { type: 'date' })}</F>
         <F label="Sick days at full pay, a year" hint="0 means Statutory Sick Pay only.">{text('full_sick_days', { inputMode: 'numeric' })}</F>
-        <Head>Pension</Head>
-        <F label="Are they in the pension?" wide>{pick('pension', [['check', 'Not yet'], ['in', 'Yes, 5% from them and 3% from us'], ['out', 'They opted out'], ['not_needed', 'They do not have to join']])}</F>
         <Head>Bank account to pay into</Head>
         <F label="Name on the account" wide>{text('bank_account_name')}</F>
         <F label="Sort code">{text('sort_code', { inputMode: 'numeric' })}</F><F label="Account number">{text('account_number', { inputMode: 'numeric' })}</F>
