@@ -5,6 +5,7 @@ import SearchSelect from '../SearchSelect.jsx';
 import { NI_LETTERS, readTaxCode, MON_FRI } from '../../lib/ukPay.js';
 import { taxYearNow } from '../../lib/payRun.js';
 import { p45Letter } from '../../lib/starter.js';
+import { cleanNino } from '../../../supabase/functions/_shared/rti.js';
 
 export const field = 'w-full px-3 py-2.5 border border-[rgb(var(--c-text)/.22)] rounded-[10px] text-[15px] text-paper focus:outline-none focus:border-ember';
 export function F({ label, hint, wide, children }) {
@@ -26,12 +27,12 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
   const check = (k, l, hint) => <label className="col-span-2 flex items-start gap-2.5 text-[15px] text-paper cursor-pointer"><input type="checkbox" className="mt-1" checked={!!f[k]} onChange={e => set(k, e.target.checked)} /><span>{l}{hint && <span className="block text-[13px] text-muted">{hint}</span>}</span></label>;
   const save = async () => {
     const code = String(f.tax_code || '').toUpperCase().trim(), ni = String(f.ni_number || '').toUpperCase().replace(/\s/g, ''), sort = String(f.sort_code || '').replace(/\D/g, ''), acc = String(f.account_number || '').replace(/\D/g, '');
-    const bad = !readTaxCode(code) ? 'That tax code is not one HMRC uses. It looks like 1257L.' : ni && !/^[A-Z]{2}\d{6}[A-D]$/.test(ni) ? 'The National Insurance number should look like QQ 12 34 56 C.'
+    const bad = !readTaxCode(code) ? 'That tax code is not one HMRC uses. It looks like 1257L.' : ni && !cleanNino(ni) ? 'That is not a National Insurance number HMRC uses. It looks like AB 12 34 56 C.'
       : sort && sort.length !== 6 ? 'A sort code is 6 numbers.' : acc && acc.length !== 8 ? 'An account number is 8 numbers.' : !f.work_days.length ? 'Pick at least one working day.'
         : f.director && !f.director_from ? 'Add the date they became a director. National Insurance is worked out from it.' : NUM.some(k => f[k] !== '' && f[k] != null && !(Number(f[k]) >= 0)) ? 'One of the amounts is not a number.' : '';
     if (bad) { setErr(bad); return; }
     const p = { ...f, user_id: profile.id, tax_code: code, ni_number: ni, sort_code: sort, account_number: acc, p45_year: f.starter === 'p45' ? f.p45_year || taxYearNow() : null, ...(f.starter === 'p45' ? {} : { p45_pay: 0, p45_tax: 0 }) };
-    for (const k of ['regulars', 'emergency_contact', 'right_to_work']) delete p[k]; // changed elsewhere, never from here
+    for (const k of ['regulars', 'emergency_contact', 'right_to_work', 'payroll_no']) delete p[k]; // changed elsewhere, never from here
     p.starter_code = f.starter === 'p45' ? p45Letter(code) : f.starter || null;
     for (const k of Object.keys(p)) if (p[k] === '') p[k] = null;
     for (const k of NUM) if (p[k] != null) p[k] = Number(p[k]);
@@ -58,7 +59,7 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         <F label="Job title" wide>{text('job_title')}</F>
         <F label="Date of birth">{text('dob', { type: 'date' })}</F>
         <F label="Sex, for HMRC">{pick('gender', [['', 'Not set'], ['F', 'Female'], ['M', 'Male']])}</F>
-        <F label="Home address" wide>{text('address')}</F>
+        <F label="Home address" hint="Street, then a comma, then the town." wide>{text('address')}</F>
         <F label="Postcode">{text('postcode')}</F>
         <F label="National Insurance number">{text('ni_number')}</F>
         <Head>Tax</Head>

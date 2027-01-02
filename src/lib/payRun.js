@@ -1,6 +1,8 @@
 // Gathers one pay month: who is in it, which hours, days off and claims it
 // pays for, and what needs looking at first. The sums are in ukPay.js.
 import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI, niLetterFor } from './ukPay.js';
+import { bankHolidays } from '../../supabase/functions/_shared/bankDays.js';
+export { bankHolidays };
 
 const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -9,18 +11,6 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 
 /** The owner, and editors the owner switched on. The database checks it too. */
 export const canSeePay = (p) => p?.role === 'owner' || (p?.role === 'editor' && !!p?.pay_access);
-
-/** Bank holidays in England, worked out, so payday never lands on one. */
-export function bankHolidays(y) {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100, e = b % 4, g = Math.floor((8 * b + 13) / 25), h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
-  const k = Math.floor((a + 11 * h) / 319), l = (2 * e + 2 * Math.floor(c / 4) - (c % 4) - h + k + 32) % 7;
-  const m = Math.floor((h - k + l + 90) / 25), easter = `${y}-${pad(m)}-${pad((h - k + l + m + 19) % 32)}`;
-  const first = (mm) => { let d = `${y}-${pad(mm)}-01`; while (weekday(d) !== 1) d = addDays(d, 1); return d; };
-  const last = (mm) => { let d = `${y}-${pad(mm)}-31`; while (weekday(d) !== 1) d = addDays(d, -1); return d; };
-  const out = [addDays(easter, -2), addDays(easter, 1), first(5), last(5), last(8)];
-  for (const d of [`${y}-01-01`, `${y}-12-25`, `${y}-12-26`]) { let x = d; while (weekday(x) > 5 || out.includes(x)) x = addDays(x, 1); out.push(x); }
-  return out.sort();
-}
 
 /** The pay month a date is in. Starting on the 27th, January is 27 December to 26 January. */
 export function periodFor(date, startDay, payday) {
