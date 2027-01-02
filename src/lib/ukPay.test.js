@@ -66,8 +66,9 @@ describe('NI, loans, pension, minimum wage', () => {
   it('pension as in the plan', () => expect(pensionFor(2500)).toEqual({ earnings: 1980, employee: 79.2, relief: 19.8, employer: 59.4 }));
   it('who must join', () => {
     expect(pensionDuty({ dob: '1990-01-01', pay: 2500, payday: '2027-01-26' })).toBe('must_join');
+    expect(pensionDuty({ dob: '1960-12-01', pay: 2500, payday: '2027-01-26' })).toBe('must_join');
     expect(pensionDuty({ dob: '2006-01-01', pay: 2500, payday: '2027-01-26' })).toBe('can_ask');
-    expect(pensionDuty({ dob: '1960-01-01', pay: 2500, payday: '2027-01-26' })).toBe('check_age');
+    expect(pensionDuty({ dob: '1960-01-01', pay: 2500, payday: '2027-01-26' })).toBe('can_ask');
   });
   it('minimum wage by age and date', () => { expect(minimumWage('1990-01-01', '2027-01-26')).toBe(12.71); expect(minimumWage('2008-01-01', '2027-04-02')).toBe(11.27); });
 });

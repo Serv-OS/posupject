@@ -130,7 +130,7 @@ export function readCase(o, today, { paid = null, payYear = null } = {}) {
   const c = ctxFor({ ...o.meta, docs: o.docs }, today), { year } = c;
   const tax = taxFor(a, { year, start: t.start_date }), loan = loanFrom(a, year), rtw = o.meta?.rtw, list = stepsFor(a, c), left = list.filter(s => s.check(a, c));
   const pay = monthlyPay(t), duty = TAX_YEARS[year] ? pensionDuty({ dob: a.dob, pay, payday: today, year }) : 'unknown';
-  const pension = { must_join: 'They must join a pension, within 6 weeks of starting. They pay 5% and ServOS pays 3%.', can_ask: 'They do not have to join a pension, but they can ask to.', none: 'They are too young for a pension.', check_age: 'Check their State Pension age first.', unknown: 'Needs their date of birth.' }[duty];
+  const pension = { must_join: 'ServOS puts them in the pension on their first payday, as the law says. They pay 5% and ServOS pays 3%.', can_ask: 'They do not have to join the pension, but they can ask to. ServOS tells them so.', none: 'They are not the right age for the pension.', unknown: 'Needs their date of birth.' }[duty];
   const stop = [], look = [];
   if (o.status === 'inProgress') stop.push(o.meta?.note ? 'They have been asked to change something.' : left.length ? `They have ${left.length} ${left.length === 1 ? 'question' : 'questions'} left.` : 'They have not pressed Finish yet.');
   if (o.status !== 'inProgress') { if (!paid && (!tax || !readTaxCode(tax.tax_code))) stop.push('The tax code cannot be worked out. Ask them to check the tax questions.'); if (!rtw) stop.push('Check their right to work, and record it below.'); }

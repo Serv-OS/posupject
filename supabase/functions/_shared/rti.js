@@ -31,7 +31,7 @@ export const ukToday = (now = new Date()) => now.toLocaleDateString('en-CA', { t
 
 // ── Tidying what people typed into what HMRC will take ──────────────────────
 const LETTERS = { ß: 'ss', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', ı: 'i' };
-const plain = (s) => String(s || '').replace(/[‘’‛`´]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑‒–—]/g, '-').replace(/[ßøØłŁæÆœŒđĐðÐþÞı]/g, c => LETTERS[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const plain = (s) => String(s || '').replace(/[‘’‛`´]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑‒–—]/g, '-').replace(/[ßøØłŁæÆœŒđĐðÐþÞı]/g, c => LETTERS[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const nameText = (s) => plain(s).replace(/[^A-Za-z '-]/g, ' ').replace(/\s+/g, ' ').replace(/^[^A-Za-z]+/, '').trim();
 
 /** Two first names at most, and a last name. */
@@ -166,7 +166,7 @@ export function payReport({ employer, run, slips, people, messages, today }) {
     if (!p) { need(id, 'Their pay details are missing.'); continue; }
     const dir = directorOf(year, was, p), had = thisYear.map(m => m.what?.people?.[id]).filter(Boolean), ever = (k) => had.some(x => r2(x.ytd?.[k]) || r2(x.full?.[k]));
     const d = s?.detail || {}, code = d.taxCode || was?.code || p.tax_code, after = d.after || [];
-    const ytd = { pay: sum(year, x => x.gross), tax: sum(year, x => x.tax), loan: sum(year, loanOf), pg: sum(year, pgOf), pension: sum(year, x => x.pension_employee), ni: niToDate(year, p, run.tax_year, dir) };
+    const ytd = { pay: sum(year, x => x.gross), tax: sum(year, x => x.tax), loan: sum(year, loanOf), pg: sum(year, pgOf), pension: Math.max(0, sum(year, x => x.pension_employee)), ni: niToDate(year, p, run.tax_year, dir) };
     const own = (k) => Number(s?.[k] || 0);
     let now_ = { pay: own('gross'), tax: own('tax'), loan: s ? loanOf(s) : 0, pg: s ? pgOf(s) : 0, pension: own('pension_employee'),
       extra: r2(after.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0) + own('expenses')), off: r2(own('pension_employee') - after.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0)),

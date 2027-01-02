@@ -6,6 +6,7 @@ import { fmtMoney } from '../../lib/money.js';
 import { downloadPayslip } from '../../lib/payslipPdf.js';
 import SlipView from './SlipView.jsx';
 import MyDetails from './MyDetails.jsx';
+import MyPension from './MyPension.jsx';
 
 /* My pay: a person's own payslips, once the month is approved. The database
  * only ever returns their own. */
@@ -35,6 +36,6 @@ export default function MyPay({ profile }) {
               <button onClick={() => downloadPayslip(r.detail)} aria-label={`Download ${r.detail?.print?.month} payslip`} className="min-h-[42px] px-3 rounded-[10px] border border-bdr text-[14px] font-semibold text-paper hover:bg-card flex items-center gap-1.5"><Download size={16} /> PDF</button>
             </div>))}
       {open && createPortal(<SlipView name="Your payslip" s={open} mine onClose={() => setOpen(null)} />, document.body)}
-    </div></div>
+    </div><MyPension rows={rows} failed={!!err} userId={profile.id} /></div>
   );
 }

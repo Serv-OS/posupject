@@ -6,7 +6,9 @@ export const gbp = (n) => (Number(n) < 0 ? `-${fmtMoney(-n, 'GBP')}` : fmtMoney(
 const long = (d) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** What is taken off, in the order it is shown. */
-export const takenOff = (s) => [['Income tax', s.tax], ['National Insurance', s.employeeNi], ['Student loan', s.loan], ['Postgraduate loan', s.pgLoan], ['Pension', s.pensionEmployee]].filter(x => Number(x[1]));
+export const takenOff = (s) => [['Income tax', s.tax], ['National Insurance', s.employeeNi], ['Student loan', s.loan], ['Postgraduate loan', s.pgLoan], ['Pension', s.pensionEmployee + (s.pensionBack?.employee || 0)], ['Pension paid back to you', -(s.pensionBack?.employee || 0)]].filter(x => Number(x[1]));
+/** What we put in, before anything that came back out. */
+export const weAdd = (s) => Number(s.pensionEmployer || 0) + Number(s.pensionBack?.employer || 0);
 
 export async function buildPayslipPdf(s) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
@@ -29,7 +31,7 @@ export async function buildPayslipPdf(s) {
   doc.setFillColor(238, 250, 242); doc.roundedRect(40, y - 4, W - 80, 46, 8, 8, 'F'); text('Paid to you', 56, y + 24, 13, true); text(gbp(s.toPay), W - 56, y + 25, 17, true, false, 'right');
   y += 66; text('This tax year so far with us', 40, y, 9.5, true, true);
   const t = s.ytd || {}; [['Pay', t.pay], ['Tax', t.tax], ['National Insurance', t.ni], ['Pension', t.pension]].forEach(([l, v], i) => { text(l, 40 + i * 130, y + 18, 9.5, false, true); text(gbp(v || 0), 40 + i * 130, y + 33, 11, true); });
-  if (s.pensionEmployee) text(`We paid ${gbp(s.pensionEmployer)} into your pension, and the government adds ${gbp(s.pensionRelief)} in tax relief.`, 40, y + 58, 9.5, false, true);
+  if (weAdd(s)) text(`We paid ${gbp(weAdd(s))} into your pension, and the government adds ${gbp(s.pensionRelief)} in tax relief.`, 40, y + 58, 9.5, false, true);
   if (s.message) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(25, 25, 25); doc.text(doc.splitTextToSize(s.message, W - 80), 40, y + 84); }
   return doc;
 }
