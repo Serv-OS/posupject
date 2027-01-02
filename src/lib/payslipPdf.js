@@ -24,12 +24,13 @@ export async function buildPayslipPdf(s) {
     didDrawCell: (c) => { doc.setDrawColor(225); doc.setLineWidth(.6); doc.line(c.cell.x, c.cell.y + c.cell.height, c.cell.x + c.cell.width, c.cell.y + c.cell.height); } }); return doc.lastAutoTable.finalY + 20; };
   let y = table(['Pay', '', 'Amount'], s.lines.map(l => [l.label, l.note || '', gbp(l.amount)]), 172, ['Pay before tax', '', gbp(s.gross)]);
   const off = takenOff(s); y = table(['Taken off', 'Amount'], off.length ? off.map(([l, a]) => [l, gbp(a)]) : [['Nothing this month', gbp(0)]], y);
-  const more = [...s.after.map(x => [x.label, gbp(x.amount)]), ...(s.expenses ? [['Expenses paid back, no tax', gbp(s.expenses)]] : [])];
+  const more = [...s.after.map(x => [x.note ? `${x.label}, ${x.note}` : x.label, gbp(x.amount)]), ...(s.expenses ? [['Expenses paid back, no tax', gbp(s.expenses)]] : [])];
   if (more.length) y = table(['After tax', 'Amount'], more, y);
   doc.setFillColor(238, 250, 242); doc.roundedRect(40, y - 4, W - 80, 46, 8, 8, 'F'); text('Paid to you', 56, y + 24, 13, true); text(gbp(s.toPay), W - 56, y + 25, 17, true, false, 'right');
   y += 66; text('This tax year so far with us', 40, y, 9.5, true, true);
   const t = s.ytd || {}; [['Pay', t.pay], ['Tax', t.tax], ['National Insurance', t.ni], ['Pension', t.pension]].forEach(([l, v], i) => { text(l, 40 + i * 130, y + 18, 9.5, false, true); text(gbp(v || 0), 40 + i * 130, y + 33, 11, true); });
   if (s.pensionEmployee) text(`We paid ${gbp(s.pensionEmployer)} into your pension, and the government adds ${gbp(s.pensionRelief)} in tax relief.`, 40, y + 58, 9.5, false, true);
+  if (s.message) { doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(25, 25, 25); doc.text(doc.splitTextToSize(s.message, W - 80), 40, y + 84); }
   return doc;
 }
 export async function downloadPayslip(s) { (await buildPayslipPdf(s)).save(`Payslip ${s.print?.month || ''}${s.print?.name ? ` ${s.print.name}` : ''}.pdf`); }

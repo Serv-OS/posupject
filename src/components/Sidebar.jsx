@@ -94,7 +94,7 @@ export const SUBPAGES = [
 ];
 
 // Configured, not visited: templates sit next to Settings.
-const FOOTER_NAV = [['project_templates', 'Project templates', Layers], ['account', 'My Account', User], ['settings', 'Settings', SettingsIcon]];
+export const FOOTER_NAV = [['project_templates', 'Project templates', Layers], ['my_pay', 'My pay', Wallet], ['account', 'My Account', User], ['settings', 'Settings', SettingsIcon]];
 
 const PROJECT_ICON = { 'bugs': Bug, 'bugs/features': Bug, 'features': Star, 'user guides': BookOpen, 'todo': List, 'ui changes': Layout, 'modules to build': Layers };
 

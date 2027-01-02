@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bankHolidays, periodFor, currentPeriod, directorWeeks, averageWeekHours, personMonth, buildMonth, slipRow, payBy, allowanceLeft } from './payRun.js';
+import { bankHolidays, periodFor, currentPeriod, directorWeeks, averageWeekHours, regularsDue, personMonth, buildMonth, slipRow, payBy, allowanceLeft } from './payRun.js';
 
 const jan = periodFor('2027-01-10', 27, 26);
 const sam = { user_id: 's', active: true, pay_type: 'salary', annual_salary: 30000, weekly_hours: 40, tax_code: '1257L M1', ni_letter: 'A', dob: '1990-02-01', pay_from: '2026-12-27', pension: 'in', ni_number: 'x', sort_code: '1', account_number: '2' };
@@ -78,4 +78,36 @@ it('the whole month saves rows that add up', () => {
   const m = buildMonth(jan, [sam, ash, { ...sam, user_id: 'x', active: false }, { ...sam, user_id: 'y', pay_from: '2027-03-01' }], ctx);
   expect(m.rows.length).toBe(2); expect(allowanceLeft(ctx.runs, 2026, true)).toBe(200); expect(m.totals.allowance).toBe(200);
   for (const r of m.rows) { const s = slipRow(r); expect(s.net).toBe(Math.round((s.gross - s.tax - s.employee_ni - s.loans - s.pension_employee + s.after_tax) * 100) / 100); }
+});
+
+describe('changing a month by hand', () => {
+  const e = (id, total, x = {}) => ({ id, submitter_id: 's', status: 'approved', paid_by: 'personal', currency: 'GBP', total, ...x });
+  const line = (r, l) => r.slip.lines.find(x => x.label === l);
+  it('different hours, or a different salary, with the reason on the payslip', () => {
+    const a = personMonth(ash, jan, { punches: [shift('1', '2027-01-04', 8)], adjust: { hours: 10, why: 'Forgot to clock in' } });
+    expect(a.slip.gross).toBe(140); expect(line(a, 'Hours worked').note).toBe('10 hours at £14.00. Forgot to clock in'); expect(a.items.length).toBe(1);
+    expect(personMonth(ash, jan, { adjust: { hours: 0 }, punches: [shift('1', '2027-01-04', 8)] }).slip.gross).toBe(0);
+    expect(personMonth(sam, jan, { adjust: { basic: 1800 } }).slip.gross).toBe(1800);
+  });
+  it('a claim left for next month is not paid and not locked', () => {
+    const r = personMonth(sam, jan, { expenses: [e('1', 10), e('2', 30)], adjust: { later: ['2'] } });
+    expect(r.slip.expenses).toBe(10); expect(r.items.filter(i => i.kind === 'expense').map(i => i.ref)).toEqual(['1']);
+  });
+  it('a loan comes off each month and stops by itself', () => {
+    const p = { ...sam, regulars: [{ id: 'L', label: 'Staff loan', amount: -100, taxed: false, from: '2026-11-27', total: 250 }] };
+    const had = (n) => ({ user_id: 's', payday: '2026-12-24', tax_year: 2026, gross: 0, detail: { regulars: [{ id: 'L', amount: -n }] } });
+    expect(personMonth(p, jan, {}).slip.after[0]).toMatchObject({ amount: -100, note: '£150.00 left after this' });
+    expect(personMonth(p, jan, { slips: [had(200)] }).slip.after[0]).toMatchObject({ amount: -50, note: '£0.00 left after this' });
+    expect(personMonth(p, jan, { slips: [had(250)] }).slip.after).toEqual([]);
+    expect(personMonth(p, jan, { adjust: { skip: ['L'] } }).slip.after).toEqual([]);
+    expect(regularsDue({ regulars: [{ id: 'a', amount: 50, from: '2027-02-27' }, { id: 'b', amount: 50, from: '2026-10-27', until: '2026-12-26' }] }, jan)).toEqual([]);
+  });
+  it('an allowance every month is taxed like pay', () => {
+    const r = personMonth({ ...sam, regulars: [{ id: 'c', label: 'Car allowance', amount: 200, taxed: true, from: '2026-12-27' }] }, jan, {});
+    expect(r.slip.gross).toBe(2700); expect(r.slip.regulars).toEqual([{ id: 'c', amount: 200 }]);
+  });
+  it('before tax deductions warn when they cut into the minimum wage', () => {
+    expect(personMonth({ ...sam, annual_salary: 27000 }, jan, { extras: [{ label: 'Bike', amount: -100, taxed: true }] }).check.join()).toMatch(/under the minimum wage/);
+    expect(personMonth(sam, jan, { extras: [{ label: 'Bike', amount: -100, taxed: true }] }).check.join()).not.toMatch(/under the minimum wage/);
+  });
 });

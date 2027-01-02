@@ -30,6 +30,7 @@ export default function PersonSheet({ person, profile, onClose, onSaved }) {
         : f.director && !f.director_from ? 'Add the date they became a director. National Insurance is worked out from it.' : NUM.some(k => f[k] !== '' && f[k] != null && !(Number(f[k]) >= 0)) ? 'One of the amounts is not a number.' : '';
     if (bad) { setErr(bad); return; }
     const p = { ...f, user_id: profile.id, tax_code: code, ni_number: ni, sort_code: sort, account_number: acc, p45_year: f.starter === 'p45' ? f.p45_year || taxYearNow() : null, ...(f.starter === 'p45' ? {} : { p45_pay: 0, p45_tax: 0 }) };
+    delete p.regulars; // changed on the person's month, never from here
     for (const k of Object.keys(p)) if (p[k] === '') p[k] = null;
     for (const k of NUM) if (p[k] != null) p[k] = Number(p[k]);
     for (const k of ['p45_pay', 'p45_tax', 'full_sick_days']) p[k] = p[k] ?? 0;

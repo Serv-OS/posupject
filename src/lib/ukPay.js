@@ -279,19 +279,20 @@ export function payslip(person, month, before = {}, p45 = {}) {
     const whole = Number(person.annual_salary || 0) / 12;
     dayPay = Number(person.annual_salary || 0) / (52 * perWeek);
     const share = month.periodDays && month.employedDays < month.periodDays ? month.employedDays / month.periodDays : 1;
-    add('Salary', whole * share, share < 1 ? `${month.employedDays} of ${month.periodDays} working days` : hol ? `includes ${hol} holiday ${hol === 1 ? 'day' : 'days'}` : '');
+    if (month.basic != null) add('Salary this month', month.basic, month.why);
+    else add('Salary', whole * share, share < 1 ? `${month.employedDays} of ${month.periodDays} working days` : hol ? `includes ${hol} holiday ${hol === 1 ? 'day' : 'days'}` : '');
     if (off) add('Unpaid leave', -dayPay * off, `${off} ${off === 1 ? 'day' : 'days'}`);
     if (sick) add('Sick days, normal pay taken off', -dayPay * sick, `${sick} ${sick === 1 ? 'day' : 'days'}`);
   } else {
     const rate = Number(person.hourly_rate || 0), dayHours = Number(month.averageDayHours || 0) || Number(person.weekly_hours || 0) / perWeek;
     dayPay = rate * dayHours;
-    add('Hours worked', rate * Number(month.hours || 0), `${r2(month.hours)} hours at £${rate.toFixed(2)}`);
+    add('Hours worked', rate * Number(month.hours || 0), `${r2(month.hours)} hours at £${rate.toFixed(2)}${month.why ? `. ${month.why}` : ''}`);
     if (hol) add('Holiday pay', dayPay * hol, `${hol} ${hol === 1 ? 'day' : 'days'} of ${r2(dayHours)} hours`);
     if (full) add('Sick pay, full', dayPay * full, `${full} ${full === 1 ? 'day' : 'days'}`);
   }
   const ssp = sick ? sickPay({ days: sick, averageWeek: month.averageWeek, daysAWeek: perWeek, year }) : 0;
   add('Statutory Sick Pay', ssp, `${sick} ${sick === 1 ? 'day' : 'days'}`);
-  for (const x of month.extras || []) if (x.taxed !== false) add(x.label || 'Extra pay', x.amount);
+  for (const x of month.extras || []) if (x.taxed !== false) add(x.label || 'Extra pay', x.amount, x.note);
 
   const gross = r2(lines.reduce((s, l) => s + l.amount, 0));
   if (gross < 0) throw new Error('The pay comes to less than nothing. Check the days off and the extras.');
@@ -302,7 +303,7 @@ export function payslip(person, month, before = {}, p45 = {}) {
     : employeeNi({ pay: gross, letter: person.ni_letter, year });
   const loan = loanFor(person.student_loan, gross, year), pgLoan = person.postgrad_loan ? loanFor('pg', gross, year) : 0;
   const pension = person.in_pension ? pensionFor(gross, { year }) : { earnings: 0, employee: 0, relief: 0, employer: 0 };
-  const after = (month.extras || []).filter(x => x.taxed === false).map(x => ({ label: x.label || 'Taken off', amount: r2(x.amount) }));
+  const after = (month.extras || []).filter(x => x.taxed === false).map(x => ({ label: x.label || 'Taken off', amount: r2(x.amount), note: x.note }));
   const expenses = r2(month.expenses || 0);
   const net = r2(gross - tax - ni.employee - loan - pgLoan - pension.employee + after.reduce((s, x) => s + x.amount, 0));
   return { taxYear: year, taxMonth, lines, gross, tax, employeeNi: ni.employee, employerNi: ni.employer, loan, pgLoan, ssp,
