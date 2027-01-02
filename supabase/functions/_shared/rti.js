@@ -26,6 +26,9 @@ const el = (tag, inner, attrs = '') => `<${tag}${attrs}>${inner}</${tag}>`;
 const opt = (tag, v) => (v === undefined || v === null || v === '' || v === false ? '' : el(tag, v === true ? 'yes' : esc(v)));
 const cash = (tag, v, always) => (always || r2(v) !== 0 ? el(tag, money(v)) : '');
 
+/** Today in the UK. HMRC goes by London's day, wherever the screen is. */
+export const ukToday = (now = new Date()) => now.toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+
 // ── Tidying what people typed into what HMRC will take ──────────────────────
 const LETTERS = { ß: 'ss', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', đ: 'd', Đ: 'D', ð: 'd', Ð: 'D', þ: 'th', Þ: 'Th', ı: 'i' };
 const plain = (s) => String(s || '').replace(/[‘’‛`´]/g, "'").replace(/[“”]/g, '"').replace(/[‐‑‒–—]/g, '-').replace(/[ßøØłŁæÆœŒđĐðÐþÞı]/g, c => LETTERS[c]).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -80,21 +83,30 @@ export const accountsRef = (s) => { const v = String(s || '').toUpperCase().repl
 const NINO = /^([ACEHJLMOPRSWXY][A-CEGHJ-NPR-TW-Z]|B[A-CEHJ-NPR-TW-Z]|G[ACEGHJ-NPR-TW-Z]|[KT][A-CEGHJ-MPR-TW-Z]|N[A-CEGHJL-NPR-SW-Z]|Z[A-CEGHJ-NPR-TW-Y])\d{6}[A-D]$/;
 export const cleanNino = (s) => { const v = String(s || '').toUpperCase().replace(/\s/g, ''); return NINO.test(v) ? v : null; };
 
+const postText = (s) => plain(s).toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim();
+
 // ── National Insurance earnings bands ───────────────────────────────────────
 const bandsOf = (g, L) => (g < L.lel ? { lel: 0, pt: 0, uel: 0 } : { lel: L.lel, pt: r2(Math.min(g, L.pt) - L.lel), uel: r2(Math.max(0, Math.min(g, L.uel) - L.pt)) });
 const weeksLeft = (from, year) => { const start = Date.UTC(year, 3, 6), at = from ? Date.parse(`${from}T00:00:00Z`) : start; return at <= start ? 52 : Math.max(1, 53 - Math.min(52, Math.floor((at - start) / 604800000) + 1)); };
 /** The tax week a date falls in. */
 export const taxWeek = (d, year) => Math.floor((Date.parse(`${d}T00:00:00Z`) - Date.UTC(year, 3, 6)) / 604800000) + 1;
 
+/** Director or not, as the last payslip was worked out. Today's pay details are only for payslips from before that was kept. */
+function directorOf(slips, was, p) {
+  const s = slips[slips.length - 1], d = s?.detail;
+  if (d && typeof d.director === 'boolean') return { is: d.director, from: d.directorFrom || null };
+  return !s && was?.director ? was.director : { is: !!p.director, from: p.director_from || null };
+}
+
 /** National Insurance this year, one line for each letter used. slips in payday order. */
-function niToDate(slips, person, year) {
-  const Y = RTI_YEARS[year].ni, out = {}, w = person.director ? weeksLeft(person.director_from, year) : 52;
+function niToDate(slips, person, year, dir) {
+  const Y = RTI_YEARS[year].ni, out = {}, w = dir.is ? weeksLeft(dir.from, year) : 52;
   const part = (v) => (w === 52 ? v : w === 1 ? Math.round(v / 52) : Math.ceil((v * w) / 52)), L = { lel: part(Y.year.lel), pt: part(Y.year.pt), uel: part(Y.year.uel) };
   let run = 0;
   for (const s of slips) {
     const k = s.detail?.niLetter || person.ni_letter || 'A', g = Number(s.gross || 0), t = (out[k] ||= { gross: 0, lel: 0, pt: 0, uel: 0, er: 0, ee: 0 });
     let b;
-    if (person.director) { const a = bandsOf(run, L), z = bandsOf(r2(run + g), L); b = { lel: z.lel - a.lel, pt: z.pt - a.pt, uel: z.uel - a.uel }; } else b = bandsOf(g, Y.month);
+    if (dir.is) { const a = bandsOf(run, L), z = bandsOf(r2(run + g), L); b = { lel: z.lel - a.lel, pt: z.pt - a.pt, uel: z.uel - a.uel }; } else b = bandsOf(g, Y.month);
     run = r2(run + g);
     for (const [f, v] of [['gross', g], ['lel', b.lel], ['pt', b.pt], ['uel', b.uel], ['er', s.employer_ni], ['ee', s.employee_ni]]) t[f] = r2(t[f] + Number(v || 0));
   }
@@ -118,6 +130,18 @@ export function reportedFor(run, messages) {
 const flat = (y) => JSON.stringify([y.pay, y.tax, y.loan, y.pg, y.pension].map(r2).concat(Object.keys(y.ni).sort().map(k => [k, ...['gross', 'lel', 'pt', 'uel', 'er', 'ee'].map(f => r2(y.ni[k][f]))]).filter(a => a.slice(1).some(Boolean))));
 const same = (a, b) => flat(a) === flat(b);
 
+/** What is missing about one person before HMRC will take their details. */
+export function personMissing(p) {
+  const out = [], name = splitName(p.first_names, p.last_name), address = splitAddress(p.address, p.postcode);
+  if (!name.fore.length || !name.sur) out.push('Add the first names and the last name, each in its own box.');
+  if (!p.dob) out.push('Add the date of birth.');
+  if (!['M', 'F'].includes(p.gender)) out.push('Add the sex HMRC has for them.');
+  if (!address) out.push('The address is too long for HMRC. Shorten it.');
+  else if (address.length < 2) out.push('Add the whole address: the street, a comma, then the town.');
+  if (!postText(p.postcode)) out.push('Add the postcode.');
+  return out;
+}
+
 /**
  * The payday report for one approved month.
  * slips: every approved payslip this tax year, each with tax_year and tax_month.
@@ -131,14 +155,18 @@ export function payReport({ employer, run, slips, people, messages, today }) {
   if (!Y) { need(null, `HMRC's format for ${run.tax_year} to ${run.tax_year + 1} is not loaded yet.`); return { people: [], missing, correction: !!before, nothing: false, payday: run.payday, final: false }; }
   const payday = usualPayday(run.payday, employer.payday), upTo = slips.filter(s => s.tax_year === run.tax_year && s.tax_month <= run.tax_month).sort(byMonth);
   const now = upTo.filter(s => s.run_id === run.id), ids = [...new Set([...now.map(s => s.user_id), ...Object.keys(before || {})])];
-  const nos = new Map(people.map(p => [p.user_id, p]));
+  const nos = new Map(people.map(p => [p.user_id, p])), thisYear = counted(messages, 'fps').filter(m => m.tax_year === run.tax_year);
+  // A later month HMRC has for someone carries their whole year, so it has already put this month right. Only for the people in it.
+  const covered = new Set(before ? thisYear.filter(m => m.tax_month > run.tax_month).flatMap(m => Object.keys(m.what?.people || {})) : []);
   ids.sort((a, b) => Number(nos.get(a)?.payroll_no || 0) - Number(nos.get(b)?.payroll_no || 0) || a.localeCompare(b));
 
   for (const id of ids) {
     const p = nos.get(id), s = now.find(x => x.user_id === id), year = upTo.filter(x => x.user_id === id), was = before?.[id];
+    if (covered.has(id)) continue;
     if (!p) { need(id, 'Their pay details are missing.'); continue; }
+    const dir = directorOf(year, was, p), had = thisYear.map(m => m.what?.people?.[id]).filter(Boolean), ever = (k) => had.some(x => r2(x.ytd?.[k]) || r2(x.full?.[k]));
     const d = s?.detail || {}, code = d.taxCode || was?.code || p.tax_code, after = d.after || [];
-    const ytd = { pay: sum(year, x => x.gross), tax: sum(year, x => x.tax), loan: sum(year, loanOf), pg: sum(year, pgOf), pension: sum(year, x => x.pension_employee), ni: niToDate(year, p, run.tax_year) };
+    const ytd = { pay: sum(year, x => x.gross), tax: sum(year, x => x.tax), loan: sum(year, loanOf), pg: sum(year, pgOf), pension: sum(year, x => x.pension_employee), ni: niToDate(year, p, run.tax_year, dir) };
     const own = (k) => Number(s?.[k] || 0);
     let now_ = { pay: own('gross'), tax: own('tax'), loan: s ? loanOf(s) : 0, pg: s ? pgOf(s) : 0, pension: own('pension_employee'),
       extra: r2(after.filter(x => x.amount > 0).reduce((n, x) => n + x.amount, 0) + own('expenses')), off: r2(own('pension_employee') - after.filter(x => x.amount < 0).reduce((n, x) => n + x.amount, 0)),
@@ -155,13 +183,8 @@ export function payReport({ employer, run, slips, people, messages, today }) {
       now_ = { pay: less('pay'), tax: less('tax'), loan: less('loan'), pg: less('pg'), pension: less('pension'), extra: less('extra'), off: less('off'), after: less('after'), ni };
     }
 
-    const name = splitName(p.first_names, p.last_name), address = splitAddress(p.address, p.postcode), who = (t) => need(id, t), pc = plain(p.postcode).toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim();
-    if (!name.fore.length || !name.sur) who('Add the first names and the last name, each in its own box.');
-    if (!p.dob) who('Add the date of birth.');
-    if (!['M', 'F'].includes(p.gender)) who('Add the sex HMRC has for them.');
-    if (!address) who('The address is too long for HMRC. Shorten it.');
-    else if (address.length < 2) who('Add the whole address: the street, a comma, then the town.');
-    if (!pc) who('Add the postcode.');
+    const name = splitName(p.first_names, p.last_name), address = splitAddress(p.address, p.postcode), who = (t) => need(id, t), pc = postText(p.postcode);
+    personMissing(p).forEach(who);
     if (p.ni_number && !cleanNino(p.ni_number)) who('The National Insurance number is not one HMRC uses. Check it, or leave it empty.');
     const tc = splitTaxCode(code); if (!tc) who('The tax code is not one HMRC uses.');
     const starter = !told.has(id) && !was && !!p.pay_from, dec = p.starter_code || (/^[ABC]$/.test(p.starter || '') ? p.starter : '');
@@ -169,34 +192,37 @@ export function payReport({ employer, run, slips, people, messages, today }) {
     const gone = counted(messages, 'fps').map(m => m.what?.people?.[id]?.leaver).filter(Boolean).pop();
     if (gone && p.pay_from > gone) who('They left and came back. HMRC needs a new payroll number for that, so ask Claude to set it up first.');
     if (!told.has(id) && !was && !p.pay_from) who('Add the first day ServOS pays them from.');
-    if (p.director && !p.director_from) who('Add the date they became a director.');
-    if (p.director && p.director_from > `${run.tax_year}-04-06` && year.some(x => x.payday && x.payday < p.director_from)) who('They became a director after being paid this year. National Insurance for that has to be checked by hand first.');
+    if (dir.is && !dir.from) who('Add the date they became a director.');
+    if (dir.is && dir.from > `${run.tax_year}-04-06` && year.some(x => x.payday && x.payday < dir.from)) who('They became a director after being paid this year. National Insurance for that has to be checked by hand first.');
     if (Object.keys(ytd.ni).length > 4) who('More than four National Insurance letters this year. HMRC takes four.');
-    out.push({ id, p, fix: !!was, name, address: address || [], postcode: pc, tc, code, starter: starter ? { date: p.pay_from, dec } : null, leaver, hours: hoursBand(p), period: now_, full, ytd,
-      director: p.director ? { week: p.director_from > `${run.tax_year}-04-06` ? taxWeek(p.director_from, run.tax_year) : null } : null, plan: p.student_loan || was?.plan || null });
+    // The plan is the one the loan was taken under, even after the loan itself has ended.
+    const taken = s && loanOf(s) ? s : [...year].reverse().find(loanOf), plan = taken ? taken.detail?.loanPlan || p.student_loan || had.map(x => x.plan).filter(Boolean).pop() : had.map(x => x.plan).filter(Boolean).pop() || p.student_loan;
+    out.push({ id, p, fix: !!was, dir, keep: { loan: ever('loan'), pg: ever('pg'), pension: ever('pension') }, name, address: address || [], postcode: pc, tc, code, starter: starter ? { date: p.pay_from, dec } : null, leaver, hours: hoursBand(p), period: now_, full, ytd,
+      director: dir.is ? { week: dir.from > `${run.tax_year}-04-06` ? taxWeek(dir.from, run.tax_year) : null } : null, plan: plan || null });
   }
   return { people: out, missing, correction: !!before, nothing: !!before && !out.length && !missing.length, payday, final: run.tax_month === 12, late: out.some(x => !x.fix) && today > payday };
 }
 
 /** What is kept about a report once it is sent: enough to correct it later. */
 export const reportWhat = (report) => ({ payday: report.payday, correction: report.correction, order: report.people.map(x => x.id),
-  people: Object.fromEntries(report.people.map(x => [x.id, { name: [...x.name.fore, x.name.sur].join(' '), code: x.code, plan: x.plan, starter: !!x.starter, leaver: x.leaver, full: x.full, period: x.period, ytd: x.ytd }])) });
+  people: Object.fromEntries(report.people.map(x => [x.id, { name: [...x.name.fore, x.name.sur].join(' '), code: x.code, plan: x.plan, director: x.dir, starter: !!x.starter, leaver: x.leaver, full: x.full, period: x.period, ytd: x.ytd }])) });
 
 const personXml = (x, run, report, late) => {
-  const { p, period: n, ytd: y } = x, nino = cleanNino(p.ni_number);
+  const { p, period: n, ytd: y, keep } = x, nino = cleanNino(p.ni_number);
   const details = el('EmployeeDetails', opt('NINO', nino) + el('Name', x.name.fore.map(f => el('Fore', esc(f))).join('') + el('Sur', esc(x.name.sur)))
     + el('Address', x.address.map(l => el('Line', esc(l))).join('') + opt('UKPostcode', x.postcode)) + opt('BirthDate', p.dob) + el('Gender', p.gender));
   const starter = x.starter ? el('Starter', opt('StartDate', x.starter.date) + opt('StartDec', x.starter.dec) + opt('StudentLoan', !!p.student_loan) + opt('PostgradLoan', !!p.postgrad_loan)) : '';
   const attrs = `${x.tc.month1 ? ' BasisNonCumulative="yes"' : ''}${x.tc.regime ? ` TaxRegime="${x.tc.regime}"` : ''}`;
-  const loan = r2(n.loan) || r2(y.loan) ? el('StudentLoanRecovered', money(n.loan), ` PlanType="0${x.plan || 1}"`) : '';
+  // Once HMRC has had a loan or pension figure this year, it is sent every time, even at nothing. Left out, they keep the old one.
+  const loan = r2(n.loan) || r2(y.loan) || keep.loan ? el('StudentLoanRecovered', money(n.loan), ` PlanType="0${x.plan || 1}"`) : '';
   const payment = el('Payment', el('PayFreq', 'M1') + el('PmtDate', report.payday) + opt('LateReason', x.fix ? 'H' : report.late ? late : '') + el('MonthNo', run.tax_month) + el('PeriodsCovered', '1')
     + el('HoursWorked', x.hours) + el('TaxCode', x.tc.code, attrs) + cash('TaxablePay', n.pay, true) + cash('NonTaxOrNICPmt', n.extra) + cash('DednsFromNetPay', n.off) + cash('PayAfterStatDedns', n.after, true)
-    + cash('EmpeePenContribnsNotPaid', n.pension) + loan + cash('PostgradLoanRecovered', n.pg) + cash('TaxDeductedOrRefunded', n.tax, true));
+    + cash('EmpeePenContribnsNotPaid', n.pension) + loan + cash('PostgradLoanRecovered', n.pg, r2(y.pg) || keep.pg) + cash('TaxDeductedOrRefunded', n.tax, true));
   const ni = Object.entries(y.ni).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => { const o = n.ni[k] || { gross: 0, er: 0, ee: 0 };
     return el('NIlettersAndValues', el('NIletter', k) + cash('GrossEarningsForNICsInPd', o.gross, true) + cash('GrossEarningsForNICsYTD', v.gross, true) + cash('AtLELYTD', k === 'X' ? 0 : v.lel, true) + cash('LELtoPTYTD', k === 'X' ? 0 : v.pt, true) + cash('PTtoUELYTD', k === 'X' ? 0 : v.uel, true)
       + cash('TotalEmpNICInPd', o.er, true) + cash('TotalEmpNICYTD', v.er, true) + cash('EmpeeContribnsInPd', o.ee, true) + cash('EmpeeContribnsYTD', v.ee, true)); }).join('');
   const employment = el('Employment', (x.director ? el('DirectorsNIC', 'AN') + opt('TaxWkOfApptOfDirector', x.director.week) : '') + starter + opt('PayId', p.payroll_no) + opt('LeavingDate', x.leaver)
-    + el('FiguresToDate', cash('TaxablePay', y.pay, true) + cash('TotalTax', y.tax, true) + cash('StudentLoansTD', y.loan) + cash('PostgradLoansTD', y.pg) + cash('EmpeePenContribnsNotPaidYTD', y.pension)) + payment + ni);
+    + el('FiguresToDate', cash('TaxablePay', y.pay, true) + cash('TotalTax', y.tax, true) + cash('StudentLoansTD', y.loan, keep.loan) + cash('PostgradLoansTD', y.pg, keep.pg) + cash('EmpeePenContribnsNotPaidYTD', y.pension, keep.pension)) + payment + ni);
   return el('Employee', details + employment);
 };
 
@@ -218,7 +244,7 @@ export const epsInner = (e, year, { allowance, noPay } = {}) => empRefs(e) + (no
   + (allowance === undefined ? '' : el('EmpAllceInd', allowance ? 'yes' : 'no')) + el('RelatedTaxYear', RTI_YEARS[year].label);
 export function nvrInner(e, people) {
   return empRefs(e) + people.map(p => { const n = splitName(p.first_names, p.last_name), a = splitAddress(p.address, p.postcode) || [];
-    return el('Employee', el('EmployeeDetails', el('Name', n.fore.map(f => el('Fore', esc(f))).join('') + el('Sur', esc(n.sur))) + el('Address', a.map(l => el('Line', esc(l))).join('') + opt('UKPostcode', plain(p.postcode).toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim()))
+    return el('Employee', el('EmployeeDetails', el('Name', n.fore.map(f => el('Fore', esc(f))).join('') + el('Sur', esc(n.sur))) + el('Address', a.map(l => el('Line', esc(l))).join('') + opt('UKPostcode', postText(p.postcode)))
       + el('BirthDate', p.dob) + el('Gender', p.gender)) + el('Employment', opt('PayId', p.payroll_no))); }).join('');
 }
 
@@ -262,7 +288,7 @@ export function readReply(xml) {
   const list = (src) => all(src, 'Error').map(x => ({ number: unesc(one(x.text, 'Number')?.text), type: unesc(one(x.text, 'Type')?.text), by: unesc(one(x.text, 'RaisedBy')?.text), text: all(x.text, 'Text').map(t => unesc(t.text)).join(' '), at: unesc(one(x.text, 'Location')?.text) }));
   const gateway = list(one(xml, 'GovTalkErrors')?.text), own = list(one(xml, 'ErrorResponse')?.text), success = one(xml, 'SuccessResponse')?.text;
   return { kind: q === 'acknowledgement' || q === 'acknowledgment' ? 'waiting' : q === 'response' ? 'accepted' : 'error', fn: unesc(one(xml, 'Function')?.text), correlation: unesc(one(xml, 'CorrelationID')?.text), url: unesc(end?.text), wait: Math.min(60, Math.max(2, Number(end?.attrs.match(/PollInterval=["'](\d+)/)?.[1] || 10))),
-    errors: own.length ? own : gateway, gateway: gateway[0]?.number || '', receipt: success ? all(success, 'Message').map(m => unesc(m.text)).join('\n') : '', accepted: unesc(one(success, 'AcceptedTime')?.text) };
+    errors: own.length ? own : gateway, own: own.length > 0, gateway: gateway[0]?.number || '', receipt: success ? all(success, 'Message').map(m => unesc(m.text)).join('\n') : '', accepted: unesc(one(success, 'AcceptedTime')?.text) };
 }
 
 /** What a reply means for the message. */
@@ -320,10 +346,8 @@ export function emptyMonths({ employer, runs, messages, today }) {
 export function monthState(ctx) {
   const { run, messages = [] } = ctx, mine = messages.filter(m => m.run_id === run.id && m.kind === 'fps').sort((a, b) => String(b.sent_at).localeCompare(String(a.sent_at)));
   const open = mine.find(m => ['sending', 'waiting', 'unsure'].includes(m.status) && m.mode === 'live'), report = payReport(ctx), good = mine.find(m => m.status === 'accepted' && ['live', 'other'].includes(m.mode));
-  // Once a later month has gone, its year to date figures have already put this one right.
-  const later = counted(messages, 'fps').some(m => m.tax_year > run.tax_year || (m.tax_year === run.tax_year && m.tax_month > run.tax_month));
   const bad = mine.find(m => ['rejected', 'failed'].includes(m.status) && m.mode === 'live' && (!good || m.sent_at > good.sent_at));
-  return { report, open, good, bad, test: mine.find(m => m.mode === 'til'), later, state: open ? (open.status === 'unsure' ? 'unsure' : 'waiting') : good && (report.nothing || later) ? 'done' : good ? 'changed' : 'todo' };
+  return { report, open, good, bad, test: mine.find(m => m.mode === 'til'), state: open ? (open.status === 'unsure' ? 'unsure' : 'waiting') : good && report.nothing ? 'done' : good ? 'changed' : 'todo' };
 }
 
 /** The Employment Allowance: what HMRC has been told this year against what we want. Undefined means nothing to say. */

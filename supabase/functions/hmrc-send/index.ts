@@ -4,7 +4,7 @@
 // again here from the approved payslips, and must match what was on the screen.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { RTI_YEARS, accountsRef, allowanceToTell, employerMissing, epsInner, exampleReport, fpsInner, makeBody, nvrInner, payReport, reportWhat, splitPaye, taxMonthDates } from "../_shared/rti.js";
+import { RTI_YEARS, accountsRef, allowanceToTell, employerMissing, epsInner, exampleReport, fpsInner, makeBody, nvrInner, payReport, personMissing, reportWhat, splitPaye, taxMonthDates, ukToday } from "../_shared/rti.js";
 import { submit, tidy } from "../_shared/hmrcPost.js";
 import { checkMessage } from "../_shared/hmrcCheck.ts";
 
@@ -42,10 +42,10 @@ serve(async (req) => {
 
     const { kind, mode } = q;
     if (!["fps", "eps", "nvr"].includes(kind) || !["live", "til", "ets", "other"].includes(mode)) throw new Say("That cannot be sent.");
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+    const today = ukToday();
     let employer = must(await admin.from("payroll_employer").select("*").eq("company", "UK").maybeSingle());
     // deno-lint-ignore no-explicit-any
-    let inner = "", what: any = {}, run: any = null, year = Number(q.tax_year), month: number | null = null, label = "";
+    let inner = "", what: any = {}, run: any = null, messages: any[] = [], year = Number(q.tax_year), month: number | null = null, label = "";
 
     if (mode === "ets") {
       // HMRC's test service: a made up person, and the test PAYE reference HMRC gives with the test login.
@@ -55,11 +55,12 @@ serve(async (req) => {
       year = Math.max(...Object.keys(RTI_YEARS).map(Number));
       const x = exampleReport(year); month = x.run.tax_month; inner = fpsInner(employer, x.run, x.report, ""); label = "a made up report to the test service";
     } else {
-      const messages = must(await admin.from("hmrc_messages").select("id, kind, mode, run_id, tax_year, tax_month, status, what, sent_at").in("mode", ["live", "other"]).limit(1000));
+      messages = must(await admin.from("hmrc_messages").select("id, kind, mode, run_id, tax_year, tax_month, status, what, sent_at").in("mode", ["live", "other"]).limit(1000));
       const people = must(await admin.from("payroll_people").select("*"));
       if (kind === "fps") {
         run = must(await admin.from("payroll_runs").select("*").eq("id", q.run_id).maybeSingle());
         if (run?.status !== "approved") throw new Say("Approve the month first.");
+        if (mode === "other" && messages.some((m) => m.kind === "fps" && m.mode === "live" && m.run_id === run.id && ["sending", "waiting", "unsure"].includes(m.status))) throw new Say("This is already on its way to HMRC. Wait for the answer.");
         year = run.tax_year; month = run.tax_month;
         const runs = must(await admin.from("payroll_runs").select("id, tax_year, tax_month, payday").eq("company", run.company).eq("tax_year", year).eq("status", "approved"));
         const slips = must(await admin.from("payroll_slips").select("*").in("run_id", runs.map((r: { id: string }) => r.id)).limit(1000));
@@ -90,7 +91,9 @@ serve(async (req) => {
         } else {
           // deno-lint-ignore no-explicit-any
           const p = people.find((x: any) => x.user_id === q.user_id);
-          if (!p || p.ni_number || !p.dob || !p.gender || !p.last_name || !p.first_names || !p.address) throw new Say("Add their names, date of birth, sex and address first.");
+          if (!p) throw new Say("Their pay details are missing.");
+          if (p.ni_number) throw new Say("They have a National Insurance number now, so there is nothing to ask.");
+          const gaps = personMissing(p); if (gaps.length) throw new Say(gaps[0]);
           inner = nvrInner(employer, [p]); what = { about: p.user_id }; label = "a National Insurance number check";
         }
       }
@@ -110,6 +113,15 @@ serve(async (req) => {
 
     // Written down before it goes, so a report can never leave without a trace.
     const row = must(await admin.from("hmrc_messages").insert({ kind, mode, run_id: run?.id || null, tax_year: year, tax_month: month, what, body, irmark, sent_by: user.id }).select("*").single());
+    // Someone else's may have been accepted between reading the list and writing this one down.
+    if (mode === "live") {
+      const had = new Set(messages.filter((m) => m.status === "accepted").map((m) => m.id));
+      const now = must(await admin.from("hmrc_messages").select("id").eq("kind", kind).eq("status", "accepted").in("mode", ["live", "other"]).limit(1000));
+      if (now.some((m: { id: string }) => !had.has(m.id))) {
+        must(await admin.from("hmrc_messages").update({ status: "failed", done_at: new Date().toISOString(), errors: [{ number: "", text: "HMRC accepted another report at the same moment, so this one was not sent." }] }).eq("id", row.id).select("id"));
+        throw new Say("HMRC accepted another report a moment ago. Close this and look again before you send.");
+      }
+    }
     const patch = await submit({ kind, mode, body }, { employer, userId, password, version: VERSION });
     const m = must(await admin.from("hmrc_messages").update(patch).eq("id", row.id).select("*").single());
     await log(`${mode === "live" ? "Sent" : "Tested"} ${label} ${mode === "live" ? "to" : "with"} HMRC`);

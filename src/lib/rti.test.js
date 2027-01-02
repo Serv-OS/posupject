@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowanceToTell, cleanNino, emptyMonths, employerMissing, epsInner, exampleReport, fpsInner, hoursBand, makeBody, monthState, outcome, payReport, plainErrors, pollUrl, readReply, reportWhat, splitAddress, splitName, splitTaxCode, submitXml, taxMonthDates } from '../../supabase/functions/_shared/rti.js';
+import { allowanceToTell, cleanNino, emptyMonths, employerMissing, epsInner, exampleReport, fpsInner, hoursBand, makeBody, monthState, outcome, payReport, personMissing, plainErrors, pollUrl, readReply, reportWhat, splitAddress, splitName, splitTaxCode, submitXml, taxMonthDates, ukToday } from '../../supabase/functions/_shared/rti.js';
 import { usualPayday } from '../../supabase/functions/_shared/bankDays.js';
 import { ask, submit } from '../../supabase/functions/_shared/hmrcPost.js';
 
@@ -107,6 +107,47 @@ describe('the payday report', () => {
   });
 });
 
+describe('what the review found (1 Jan 2027)', () => {
+  const all = [person('p1'), person('p2')], told = (r, slips, people = all, messages = [], x = {}) => sent(r, payReport(ctx(r, slips, { people, messages })), x);
+  const loan = { loans: 139, pension_employee: 139.2, detail: { taxCode: '1257L', niLetter: 'A', loan: 139, pgLoan: 0, loanPlan: '2', director: false } };
+  it('a correction is still owed for someone who is not in the later month', () => {
+    const jan = [slip('p1', 10), slip('p2', 10)], feb = [slip('p2', 11)], m1 = told(run(10), jan), m2 = told(run(11), [...jan, ...feb], all, [m1]);
+    const people = [person('p1', { leave_on: '2027-01-20' }), person('p2')], fixed = [slip('p1', 10, { gross: 3000 }), slip('p2', 10)];
+    const a = monthState(ctx(run(10), [...fixed, ...feb], { people, messages: [m1, m2] }));
+    expect(a.state).toBe('changed'); expect(a.report.people.map(x => x.id)).toEqual(['p1']); expect(a.report.people[0]).toMatchObject({ leaver: '2027-01-20', period: { pay: 500 } });
+    // Only the leaving date, added after February went.
+    expect(monthState(ctx(run(10), [...jan, ...feb], { people, messages: [m1, m2] })).state).toBe('changed');
+    // Someone who is in February is put right there, and only there.
+    const both = [slip('p1', 10), slip('p2', 10, { gross: 2600 }), ...feb];
+    expect(monthState(ctx(run(10), both, { messages: [m1, m2] })).state).toBe('done'); expect(monthState(ctx(run(11), both, { messages: [m1, m2] })).state).toBe('changed');
+  });
+  it('a loan and a pension taken back to nothing are said as nothing', () => {
+    const m1 = told(run(10), [slip('p1', 10, loan)], [person('p1', { student_loan: '2' })]), r = payReport(ctx(run(10), [slip('p1', 10)], { people: [person('p1')], messages: [m1] })), xml = fpsInner(employer, run(10), r);
+    for (const t of ['<StudentLoansTD>0.00<', '<EmpeePenContribnsNotPaidYTD>0.00<', '<StudentLoanRecovered PlanType="02">-139.00<']) expect(xml).toContain(t);
+    // And in the months after, for the rest of the year.
+    const m2 = sent(run(10), r, { id: 'x', sent_at: '2027-01-27' }), next = fpsInner(employer, run(11), payReport(ctx(run(11), [slip('p1', 10), slip('p1', 11)], { people: [person('p1')], messages: [m1, m2] })));
+    for (const t of ['<StudentLoansTD>0.00<', '<EmpeePenContribnsNotPaidYTD>0.00<', '<StudentLoanRecovered PlanType="02">0.00<']) expect(next).toContain(t);
+    expect(fpsInner(employer, run(10), payReport(ctx(run(10), [slip('p1', 10)])))).not.toMatch(/StudentLoan|Pen/);
+  });
+  it('keeps the loan plan after the loan ends', () => {
+    const s = [slip('p1', 10, loan), slip('p1', 11)], m1 = told(run(10), [s[0]], [person('p1', { student_loan: '2' })]);
+    expect(fpsInner(employer, run(11), payReport(ctx(run(11), s, { people: [person('p1')], messages: [m1] })))).toContain('<StudentLoanRecovered PlanType="02">0.00<');
+  });
+  it('reads a sent month as it was, not with the director box as it is now', () => {
+    const s = [slip('p1', 10, { detail: { taxCode: '1257L', niLetter: 'A', director: false } })], m1 = told(run(10), s, [person('p1')]), now = [person('p1', { director: true, director_from: '2024-01-01' })];
+    expect(monthState(ctx(run(10), s, { people: now, messages: [m1] })).state).toBe('done');
+    // The next month is worked out as a director's, over the whole year.
+    const feb = slip('p1', 11, { employee_ni: -116.16, employer_ni: -312.45, detail: { taxCode: '1257L', niLetter: 'A', director: true, directorFrom: '2024-01-01' } }), x = payReport(ctx(run(11), [...s, feb], { people: now, messages: [m1] })).people[0];
+    expect(x.director).toEqual({ week: null }); expect(x.ytd.ni.A).toMatchObject({ gross: 5000, lel: 0, pt: 0, uel: 0, ee: 0, er: 0 });
+  });
+  it('goes by the day in London', () => {
+    expect(ukToday(new Date('2027-01-27T01:00:00Z'))).toBe('2027-01-27'); expect(ukToday(new Date('2027-06-25T23:30:00Z'))).toBe('2027-06-26');
+  });
+  it('checks the whole of a person before asking for their number', () => {
+    expect(personMissing(person('p1'))).toEqual([]); expect(personMissing(person('p1', { address: 'Leeds' }))[0]).toMatch(/whole address/);
+  });
+});
+
 describe('where a month stands', () => {
   const s = [slip('p1', 10)], good = sent(run(10), payReport(ctx(run(10), s)));
   const state = (messages, x) => monthState(ctx(run(10), s, { messages, ...x })).state;
@@ -158,6 +199,9 @@ describe('talking to HMRC', () => {
     const r = await ask(m, { now, fetcher: reply(no) }); expect(r.status).toBe('rejected');
     expect(plainErrors(r.errors, { order: ['a', 'b'], people: { b: { name: 'Kim Example' } } })).toEqual([{ number: '7849', who: 'Kim Example', user_id: 'b', text: 'Bad letter' }]);
     expect((await ask(m, { now, fetcher: reply(gate(1000)) })).status).toBeUndefined();              // a hiccup: keep asking
+    for (const n of [1001, 1002, 1020, 1035, 1040]) expect((await ask(m, { now, fetcher: reply(gate(n)) })).status).toBeUndefined();   // about the question, not the report
+    expect((await ask(m, { now: '2027-01-29T10:00:00Z', fetcher: reply(gate(1001)) })).status).toBe('unsure');
+    expect((await ask(m, { now, fetcher: reply(gate(1046)) })).status).toBe('rejected'); expect((await ask(m, { now, fetcher: reply(gate(3001)) })).status).toBe('rejected');
     expect((await ask(m, { now, fetcher: reply(gate(2005)) })).status).toBe('unsure');               // HMRC itself does not know
     expect((await ask(m, { now, fetcher: reply(yes.replace('ABC1', 'OTHER')) })).status).toBeUndefined();   // about something else
     expect((await ask(m, { now: '2027-01-29T10:00:00Z', fetcher: reply('<html>down</html>') })).status).toBe('unsure');

@@ -33,7 +33,9 @@ export async function ask(m, { fetcher = fetch, now = new Date().toISOString() }
   const { text, reply: r } = await post(pollUrl(m.poll_url, m.mode), pollXml(cls, m.correlation_id, m.mode), fetcher);
   const mine = r && (!r.correlation || r.correlation === m.correlation_id), what = mine ? outcome(r) : 'none';
   // A hiccup, or an answer about something else: keep asking for two days, then say so.
-  if (!mine || r.gateway === '1000') return old > 2 * DAY ? lost : { asked_at: now };
+  // A fault about the question itself is not an answer about the report, so it must never count as a no.
+  const no = r?.own || ['3000', '3001', '1046'].includes(r?.gateway);
+  if (!mine || (what !== 'unsure' && r.kind === 'error' && !no)) return old > 2 * DAY ? lost : { asked_at: now };
   if (what === 'waiting') return old > 2 * DAY ? lost : { asked_at: now, wait: r.wait, poll_url: pollUrl(r.url || m.poll_url, m.mode) };
   if (what === 'unsure') return { ...lost, reply: clean(text) };
   return ended(r, what, text, now);

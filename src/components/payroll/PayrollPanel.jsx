@@ -112,7 +112,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const sheets = (<>
     {person && <PersonSheet {...person} onClose={() => setPerson(null)} onSaved={(t) => { setPerson(null); setNote(t); load(); }} />}
     {slip && <SlipView name={slip.name} s={slip.saved} onClose={() => setSlip(null)}><Plain disabled={busy} onClick={async () => { if (await send(slip.run, [slip.userId])) setSlip(null); }}>{slip.sent ? 'Send it again' : 'Send it to them'}</Plain></SlipView>}
-    {tell && !person && (tell.kind === 'receipt' ? <HmrcReceipt job={tell} onClose={() => setTell(null)} /> : <HmrcSend job={tell} d={d} v={v} today={today} onClose={() => setTell(null)} onChanged={load} onPerson={openPerson} onSetup={() => { setTell(null); setTab('setup'); }} />)}
+    {tell && !person && (tell.kind === 'receipt' ? <HmrcReceipt job={tell} onClose={() => setTell(null)} /> : <HmrcSend job={tell} d={d} v={v} onClose={() => setTell(null)} onChanged={load} onPerson={openPerson} onSetup={() => { setTell(null); setTab('setup'); }} />)}
   </>);
   const start = starting && <StartSheet d={d} edit={starting.id ? starting : null} onClose={() => setStarting(null)} onSaved={(t, bad) => { setStarting(null); if (bad) { setErr(t); setNote(null); } else { setErr(''); setNote(t); } load(); }} />;
   const one = tab === 'people' && d.cases.find(x => x.id === caseId);
@@ -127,8 +127,8 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const months = [['now', v.now.name], ...v.done.map(r => [r.id, periodFor(r.period_end, d.startDay, d.employer.payday || 26).name])];
   const picker = v.done.length > 0 && <div className="w-full sm:w-[240px]"><SearchSelect className={field} value={shown?.id || 'now'} onChange={e => setPick(e.target.value)}>{months.map(([k, l]) => <option key={k} value={k}>{l}{k === 'now' ? ', not approved' : ''}</option>)}</SearchSelect></div>;
 
-  const top = <HmrcTop d={d} today={today} shownId={shown?.id} onOpen={setPick} onSend={setTell} />;
-  if (shown) return wrap(<>{top}<Approved today={today} go={go} reload={load} onTell={setTell} onSetup={() => setTab('setup')} onPeople={() => setTab('people')} run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
+  const top = <HmrcTop d={d} shownId={shown?.id} busy={busy} go={go} onOpen={setPick} onSend={setTell} />;
+  if (shown) return wrap(<>{top}<Approved today={today} go={go} reload={load} onTell={setTell} onPeople={() => setTab('people')} run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
     onMatch={(s, t) => go(() => matchPay(s.id, t.id), `${v.nameOf(s.user_id)} is paid and matched.`)} onUnmatch={(s) => go(() => undoLine(s.bank_txn_id), 'The match is undone.')}
     onReopen={() => confirm('Open this month again? The payslips go back to draft and the books are undone.') && go(async () => { must(await supabase.rpc('payroll_run_reopen', { p_run: shown.id })); setPick('now'); }, 'The month is open again.')} />{sheets}</>);
 
@@ -170,7 +170,7 @@ function PersonRow({ id, name, s, onClick }) {
     <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper">{name}</span><span className="block text-[14px] text-muted">{s ? about(s) || `${gbp(s.gross)} before tax` : 'Cannot be worked out yet'}</span></span>
     {s && <span className="text-right"><span className="block text-[16px] font-semibold text-paper tabular-nums">{gbp(s.toPay)}</span><span className="block text-[13px] text-muted tabular-nums">{gbp(s.gross)} before tax</span></span>}</button>;
 }
-function Approved({ today, go, reload, onTell, onSetup, onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
+function Approved({ today, go, reload, onTell, onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
   const list = d.slips.filter(s => s.run_id === run.id), p = periodFor(run.period_end, d.startDay, d.employer.payday || 26), sum = (k) => Math.round(list.reduce((n, s) => n + Number(s[k] || 0), 0) * 100) / 100;
   const t = { people: list.length, toPay: sum('to_pay'), expenses: sum('expenses'), allowance: Number(run.allowance), pension: sum('pension_employee') + sum('pension_employer'),
     hmrc: sum('tax') + sum('employee_ni') + sum('loans') + sum('employer_ni') - Number(run.allowance), cost: sum('gross') + sum('employer_ni') - Number(run.allowance) + sum('pension_employer') };
@@ -178,7 +178,7 @@ function Approved({ today, go, reload, onTell, onSetup, onPeople, run, d, v, ban
   return <>
     <div className="flex items-end justify-between gap-4 flex-wrap"><div><h2 className="text-[24px] font-bold text-paper">{p.name}</h2><div className="text-[15px] text-muted">Approved by {d.profiles.find(x => x.id === run.approved_by)?.display_name || 'someone'} on {at(run.approved_at)}. {left.length ? `Send the payments on ${at(run.payday, withDay)}.` : 'Everyone is paid.'}</div></div>{picker}</div>
     <Totals t={t} due={payBy({ ...p, payday: run.payday })} />
-    <HmrcMonth run={run} d={d} v={v} today={today} due={{ amount: t.hmrc, by: payBy({ ...p, payday: run.payday }).hmrc }} busy={busy} go={go} onPeople={onPeople} onSetup={onSetup} onSend={onTell} reload={reload} />
+    <HmrcMonth run={run} d={d} v={v} due={{ amount: t.hmrc, by: payBy({ ...p, payday: run.payday }).hmrc }} busy={busy} go={go} onPeople={onPeople} onSend={onTell} reload={reload} />
     <section><H count={toSend.length}>Payslips</H><Card><Line icon={toSend.length ? Info : CheckCircle2} tone={toSend.length ? undefined : 'ok'} title={toSend.length ? 'Send the payslips' : 'Everyone has been sent their payslip'}
       sub={toSend.length ? `Each person gets an email with a button to open their own. ${toSend.length < list.length ? `Still to send: ${toSend.map(s => v.nameOf(s.user_id)).join(', ')}.` : 'The email has no pay in it.'}` : `Last sent ${at(list.map(s => s.sent_at).sort().pop())}.`}>{toSend.length > 0 && <Go disabled={busy} onClick={() => onSend(toSend.map(s => s.user_id))}>{busy ? 'Sending' : `Send ${plural(toSend.length, 'payslip')}`}</Go>}</Line></Card></section>
     <section><H count={left.length}>Payments to send</H><Card>{list.map(s => {

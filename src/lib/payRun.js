@@ -140,7 +140,7 @@ export function personMonth(person, period, ctx) {
   slip.sickDates = off.sick.map(x => x.d); slip.holidayDates = off.holiday.map(x => x.d);
   const e = ctx.employer || {};
   slip.print = { employer: e.legal_name || 'SERVOS APP LIMITED', payeRef: e.paye_reference || '', name: person.legal_name || profile.display_name || '', ni: person.ni_number || '', start: period.start, end: period.end, payday: period.payday, month: period.name };
-  slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter;
+  slip.taxCode = person.tax_code; slip.niLetter = person.ni_letter; slip.director = !!person.director; slip.directorFrom = person.director_from || null; slip.loanPlan = person.student_loan || null;
   slip.ytd = { pay: r2(ytd('gross') + slip.gross), tax: r2(ytd('tax') + slip.tax), ni: r2(ytd('employee_ni') + slip.employeeNi), pension: r2(ytd('pension_employee') + slip.pensionEmployee) };
   const wage = hourly ? Number(person.hourly_rate) : weekly ? Number(person.annual_salary) / (52 * weekly) : 0, min = minimumWage(person.dob, period.start);
   if (min && wage < min && !person.director) stop.push(`£${(Math.floor(wage * 100 + 1e-6) / 100).toFixed(2)} an hour is under the minimum wage of £${min.toFixed(2)}.`);

@@ -27,12 +27,14 @@ create table if not exists public.hmrc_messages (
   receipt text, accepted_at text, errors jsonb not null default '[]'::jsonb, reply text, settled_by uuid references public.profiles(id)
 );
 create index if not exists hmrc_messages_run on public.hmrc_messages (run_id);
--- Two presses, or two people, can never send the same thing twice.
-create unique index if not exists hmrc_messages_one_open on public.hmrc_messages (kind, tax_year, coalesce(tax_month, 0)) where mode = 'live' and status in ('sending','waiting','unsure');
+-- Two presses, or two people, can never send the same thing twice. Number checks are one for each person.
+drop index if exists public.hmrc_messages_one_open;
+create unique index hmrc_messages_one_open on public.hmrc_messages (kind, tax_year, coalesce(tax_month, 0), coalesce(what->>'about', '')) where mode = 'live' and status in ('sending','waiting','unsure');
 
 alter table public.hmrc_messages enable row level security;
 revoke all on public.hmrc_messages from anon, authenticated;
-grant select on public.hmrc_messages to authenticated;
+-- Not the message itself or HMRC's reply: they hold addresses and National Insurance numbers, and reading those is always logged.
+grant select (id, kind, mode, run_id, tax_year, tax_month, status, what, irmark, wait, sent_by, sent_at, asked_at, done_at, receipt, accepted_at, errors, settled_by) on public.hmrc_messages to authenticated;
 drop policy if exists hmrc_messages_read on public.hmrc_messages;
 create policy hmrc_messages_read on public.hmrc_messages for select to authenticated using (can_see_pay());
 
@@ -79,6 +81,28 @@ begin
   insert into payroll_log (actor_id, what) values (auth.uid(), 'Checked the PAYE account: HMRC ' || case when p_got then 'has' else 'does not have' end || ' the report sent on ' || to_char(m.sent_at,'FMDD FMMonth YYYY'));
 end $$;
 
+-- As in 155, but the payroll number cannot be changed from outside.
+create or replace function public.payroll_person_save(p jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare u uuid := (p->>'user_id')::uuid; n payroll_people; was payroll_people;
+begin
+  perform payroll_check();
+  select * into was from payroll_people where user_id = u;
+  if was.user_id is null then insert into payroll_people (user_id) values (u) returning * into was; end if;
+  n := jsonb_populate_record(was, p - 'updated_at' - 'updated_by' - 'payroll_no');
+  n.updated_at := now(); n.updated_by := auth.uid();
+  delete from payroll_people where user_id = u;
+  insert into payroll_people select (n).*;
+  update profiles set
+    work_days = case when p ? 'work_days' then (select array_agg(x::int order by x::int) from jsonb_array_elements_text(p->'work_days') x) else work_days end,
+    employed_from = case when p ? 'employed_from' then (p->>'employed_from')::date else employed_from end,
+    leave_entitlement_days = case when p ? 'leave_entitlement_days' then (p->>'leave_entitlement_days')::numeric else leave_entitlement_days end
+   where id = u;
+  insert into payroll_log (actor_id, about_id, what) values (auth.uid(), u, 'Saved pay details' ||
+    case when (was.annual_salary, was.hourly_rate, was.pay_type) is distinct from (n.annual_salary, n.hourly_rate, n.pay_type) then ', pay changed' else '' end ||
+    case when (was.sort_code, was.account_number) is distinct from (n.sort_code, n.account_number) then ', bank details changed' else '' end);
+end $$;
+
 create or replace function public.payroll_employer_save(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare e payroll_employer;
@@ -97,6 +121,8 @@ do $$ begin
   revoke all on function public.hmrc_run_guard() from public, anon, authenticated;
   revoke all on function public.hmrc_settle(uuid, boolean) from public, anon;
   grant execute on function public.hmrc_settle(uuid, boolean) to authenticated, service_role;
+  revoke all on function public.payroll_person_save(jsonb) from public, anon;
+  grant execute on function public.payroll_person_save(jsonb) to authenticated, service_role;
   revoke all on function public.payroll_employer_save(jsonb) from public, anon;
   grant execute on function public.payroll_employer_save(jsonb) to authenticated, service_role;
 end $$;

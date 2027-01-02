@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Clock, Info } from 'lucide-re
 import { supabase } from '../../lib/supabase';
 import { gbp } from '../../lib/payslipPdf.js';
 import { plural } from '../../lib/payRun.js';
-import { LATE, RTI_YEARS, allowanceToTell, emptyMonths, employerMissing, epsInner, fpsInner, makeBody, monthState, nvrInner, plainErrors, taxMonthDates } from '../../../supabase/functions/_shared/rti.js';
+import { LATE, RTI_YEARS, allowanceToTell, emptyMonths, employerMissing, epsInner, fpsInner, makeBody, monthState, nvrInner, personMissing, plainErrors, taxMonthDates, ukToday } from '../../../supabase/functions/_shared/rti.js';
 import { Card, Segmented, hair } from '../crm/ui.jsx';
 import { H } from '../money/MoneyHome.jsx';
 import { Line, Go, Plain, MoneyModal } from '../money/shared.jsx';
@@ -37,26 +37,29 @@ export function hmrcCtx(d, run, today) {
 }
 const daysTo = (d, today) => Math.round((Date.parse(d) - Date.parse(today)) / 86400000);
 
+/** The answer never came, and someone has looked in the PAYE account. */
+const settler = (go) => (id, got) => go(async () => { const { error } = await supabase.rpc('hmrc_settle', { p_id: id, p_got: got }); if (error) throw new Error(error.message); }, got ? 'Noted. HMRC has it.' : 'Noted. You can send it again.');
+
 /** What to say at the top of Payroll: a payday close, or gone, and HMRC not told. */
-export function HmrcTop({ d, today, shownId, onOpen, onSend }) {
+export function HmrcTop({ d, shownId, busy, go, onOpen, onSend }) {
+  const today = ukToday(), settle = settler(go);
   const list = useMemo(() => d.runs.filter(r => r.status === 'approved' && r.id !== shownId && RTI_YEARS[r.tax_year] && daysTo(r.payday, today) <= 5).map(r => ({ r, s: monthState(hmrcCtx(d, r, today)).state })).filter(x => x.s !== 'done'), [d, today, shownId]);
   const empty = useMemo(() => emptyMonths({ employer: d.employer, runs: d.runs, messages: d.hmrc, today }), [d, today]);
   if (!list.length && !empty.length) return null;
   const name = (r) => at(r.payday, { month: 'long' });
   return <section><H count={list.length + empty.length}>HMRC</H><Card>
     {list.map(({ r, s }) => <Line key={r.id} icon={s === 'waiting' ? Clock : AlertTriangle} tone="warn" title={s === 'waiting' ? `HMRC is checking the ${name(r)} report` : s === 'unsure' ? `HMRC has not answered about ${name(r)}` : s === 'changed' ? `HMRC has old figures for ${name(r)}` : `HMRC has not been told about ${name(r)}'s pay`} sub={r.payday < today ? `Payday was ${at(r.payday)}, so send it as soon as you can.` : `It has to go on or before payday, ${at(r.payday)}.`}><Plain onClick={() => onOpen(r.id)}>Open</Plain></Line>)}
-    {empty.map(m => { const on = d.hmrc.find(x => x.kind === 'eps' && x.tax_year === m.year && x.tax_month === m.month && x.mode === 'live'); return <Line key={m.from} icon={open(on) ? Clock : Info} tone="warn" title={`Nobody was paid from ${at(m.from)} to ${at(m.to)}`} sub={open(on) ? 'HMRC is checking it.' : on?.status === 'rejected' ? `HMRC did not accept it: ${plainErrors(on.errors)[0]?.text || ''}` : `Tell HMRC by the 19th, or they guess what you owe.`}>{!open(on) && <Plain onClick={() => onSend({ kind: 'eps', empty: m })}>Tell HMRC</Plain>}</Line>; })}
+    {empty.map(m => { const on = d.hmrc.find(x => x.kind === 'eps' && x.tax_year === m.year && x.tax_month === m.month && x.mode === 'live'); return <Line key={m.from} icon={open(on) ? Clock : Info} tone="warn" title={`Nobody was paid from ${at(m.from)} to ${at(m.to)}`} sub={open(on) ? 'HMRC is checking it.' : on?.status === 'unsure' ? <>HMRC has not answered. Look for it in your <PayeLink />.</> : on?.status === 'rejected' ? `HMRC did not accept it: ${plainErrors(on.errors)[0]?.text || ''}` : today > `${m.to.slice(0, 8)}19` ? `HMRC wanted this by ${at(`${m.to.slice(0, 8)}19`)}. Send it now, or they guess what you owe.` : `Tell HMRC by ${at(`${m.to.slice(0, 8)}19`)}, or they guess what you owe.`}>{on?.status === 'unsure' ? <><Go disabled={busy} onClick={() => settle(on.id, true)}>It is there</Go><Plain disabled={busy} onClick={() => settle(on.id, false)}>It is not there</Plain></> : !open(on) && <Plain onClick={() => onSend({ kind: 'eps', empty: m })}>Tell HMRC</Plain>}</Line>; })}
   </Card></section>;
 }
 
 /** The HMRC part of an approved month. */
-export function HmrcMonth({ run, d, v, today, due, busy, go, onPeople, onSetup, onSend, reload }) {
-  const ctx = useMemo(() => hmrcCtx(d, run, today), [d, run, today]), m = useMemo(() => monthState(ctx), [ctx]), { report, state } = m;
+export function HmrcMonth({ run, d, v, due, busy, go, onPeople, onSend, reload }) {
+  const today = ukToday(), settle = settler(go), ctx = useMemo(() => hmrcCtx(d, run, today), [d, run, today]), m = useMemo(() => monthState(ctx), [ctx]), { report, state } = m;
   useAsk(m.open || (open(m.test) ? m.test : null), reload);
   const month = at(run.payday, { month: 'long' }), who = (x) => d.profiles.find(p => p.id === x?.sent_by)?.display_name || 'someone', setup = employerMissing(d.employer);
   const claim = allowanceToTell(d.employer, run.tax_year, d.hmrc), claiming = d.hmrc.find(x => x.kind === 'eps' && x.tax_year === run.tax_year && !x.tax_month && x.mode === 'live');
   useAsk(open(claiming) ? claiming : null, reload);
-  const settle = (id, got) => go(async () => { const { error } = await supabase.rpc('hmrc_settle', { p_id: id, p_got: got }); if (error) throw new Error(error.message); }, got ? 'Noted. HMRC has it.' : 'Noted. You can send it again.');
   const noNi = m.good ? d.people.filter(p => !p.ni_number && d.slips.some(s => s.run_id === run.id && s.user_id === p.user_id)) : [];
   const errors = (x) => plainErrors(x.errors, x.what), missing = report.missing.length + setup.length;
   const test = m.test && !m.good && (!m.bad || m.test.sent_at > m.bad.sent_at) ? m.test : null;
@@ -75,7 +78,7 @@ export function HmrcMonth({ run, d, v, today, due, busy, go, onPeople, onSetup, 
       sub={open(claiming) ? 'You can leave this page.' : claiming?.status === 'unsure' ? <>Look for it in your <PayeLink />.</> : claiming?.status === 'rejected' ? `HMRC did not accept it: ${plainErrors(claiming.errors)[0]?.text || ''}` : claim ? 'Once a tax year. HMRC takes it off your bill only after you claim it.' : 'It is switched off in Set up, but HMRC still has the claim.'}>
       {claiming?.status === 'unsure' ? <><Go disabled={busy} onClick={() => settle(claiming.id, true)}>It is there</Go><Plain disabled={busy} onClick={() => settle(claiming.id, false)}>It is not there</Plain></> : !open(claiming) && <Plain onClick={() => onSend({ kind: 'eps', year: run.tax_year })}>{claim ? 'Claim it' : 'Tell HMRC'}</Plain>}</Line>}
     {noNi.map(p => { const x = d.hmrc.find(h => h.kind === 'nvr' && h.what?.about === p.user_id && h.mode === 'live'), ok = x?.status === 'accepted'; return <Line key={p.user_id} icon={open(x) ? Clock : Info} title={`${v.nameOf(p.user_id)} has no National Insurance number`}
-      sub={open(x) ? 'HMRC has the question.' : ok ? <>Asked on {at(x.sent_at)}. HMRC puts the answer in your <PayeLink />. Add it to their pay details when it comes.</> : x?.status === 'unsure' ? 'No answer came back. You can ask again.' : 'HMRC can look it up from their name, date of birth and address.'}>{x?.status === 'unsure' ? <Plain disabled={busy} onClick={() => settle(x.id, false)}>Ask again</Plain> : !open(x) && !ok && <Plain onClick={() => onSend({ kind: 'nvr', year: run.tax_year, person: p })}>Ask HMRC</Plain>}</Line>; })}
+      sub={open(x) ? 'HMRC has the question.' : ok ? <>Asked on {at(x.sent_at)}. HMRC puts the answer in your <PayeLink />. Add it to their pay details when it comes.</> : x?.status === 'unsure' ? 'No answer came back. You can ask again.' : x?.status === 'rejected' || x?.status === 'failed' ? `HMRC did not take the question: ${plainErrors(x.errors)[0]?.text || 'try again'}` : 'HMRC can look it up from their name, date of birth and address.'}>{x?.status === 'unsure' ? <Plain disabled={busy} onClick={() => settle(x.id, false)}>Ask again</Plain> : !open(x) && !ok && <Plain onClick={() => onSend({ kind: 'nvr', year: run.tax_year, person: p })}>Ask HMRC</Plain>}</Line>; })}
   </Card></section>;
 }
 
@@ -103,26 +106,26 @@ function Who({ x, known }) {
     <button type="button" aria-expanded={on} onClick={() => setOn(!on)} className="w-full px-4 py-3 flex items-center gap-3 text-left"><span className="flex-1 min-w-0"><span className="block text-[15px] font-semibold text-paper">{name}</span><span className="block text-[14px] text-muted">{x.fix ? 'Change: ' : ''}{less(n.pay)} pay, {less(n.tax)} tax, {less(ee)} National Insurance</span></span><ChevronDown size={17} className={`text-dim shrink-0 transition ${on ? 'rotate-180' : ''}`} /></button>
     {on && <div className="px-4 pb-4">
       <Part>About them</Part><Row l="Date of birth">{at(p.dob, { day: 'numeric', month: 'long', year: 'numeric' })}</Row><Row l="Sex">{{ M: 'Male', F: 'Female' }[p.gender]}</Row><Row l="Address">{[...x.address, x.postcode].filter(Boolean).join(', ')}</Row><Row l="National Insurance number">{p.ni_number || 'None yet'}</Row><Row l="Payroll number">{p.payroll_no}</Row>
-      {x.starter && <><Row l="New, paid from">{at(x.starter.date)}</Row><Row l="Starter statement">{x.starter.dec}</Row></>}{x.leaver && <Row l="Left on">{at(x.leaver)}</Row>}<Row l="Tax code">{x.code}</Row><Row l="Hours">{HOURS[x.hours]}</Row>{x.director && <Row l="Director">Yes</Row>}
+      {x.starter && <><Row l="New, paid from">{at(x.starter.date)}</Row><Row l="Starter statement">{x.starter.dec}</Row>{p.student_loan && <Row l="Has a student loan">Yes</Row>}{p.postgrad_loan && <Row l="Has a postgraduate loan">Yes</Row>}</>}{x.leaver && <Row l="Left on">{at(x.leaver)}</Row>}<Row l="Tax code">{x.code}</Row><Row l="Hours">{HOURS[x.hours]}</Row>{x.director && <Row l="Director">{x.director.week ? `Yes, from tax week ${x.director.week}` : 'Yes'}</Row>}{x.fix && <Row l="Reason">H, a correction</Row>}
       <Part>{x.fix ? 'The change' : 'This month'}</Part><Row l="Taxable pay">{less(n.pay)}</Row><Row l="Tax">{less(n.tax)}</Row><Row l="Pay after tax, National Insurance and loans">{less(n.after)}</Row>
-      {!!n.loan && <Row l="Student loan">{less(n.loan)}</Row>}{!!n.pg && <Row l="Postgraduate loan">{less(n.pg)}</Row>}{!!n.pension && <Row l="Their pension payment">{less(n.pension)}</Row>}{!!n.extra && <Row l="Paid with no tax, such as expenses">{less(n.extra)}</Row>}{!!n.off && <Row l="Taken off after tax">{less(n.off)}</Row>}
-      {Object.entries(n.ni).map(([k, o]) => <div key={k}><Row l={`National Insurance, letter ${k}`}>{less(o.ee)}</Row><Row l="Ours on top">{less(o.er)}</Row></div>)}
-      <Part>This tax year so far</Part><Row l="Taxable pay">{gbp(y.pay)}</Row><Row l="Tax">{gbp(y.tax)}</Row>{!!y.loan && <Row l="Student loan">{gbp(y.loan)}</Row>}{!!y.pg && <Row l="Postgraduate loan">{gbp(y.pg)}</Row>}{!!y.pension && <Row l="Their pension payments">{gbp(y.pension)}</Row>}
+      {!!(n.loan || y.loan || x.keep.loan) && <Row l={`Student loan, plan ${x.plan || 1}`}>{less(n.loan)}</Row>}{!!(n.pg || y.pg || x.keep.pg) && <Row l="Postgraduate loan">{less(n.pg)}</Row>}{!!n.pension && <Row l="Their pension payment">{less(n.pension)}</Row>}{!!n.extra && <Row l="Paid with no tax, such as expenses">{less(n.extra)}</Row>}{!!n.off && <Row l="Taken off after tax">{less(n.off)}</Row>}
+      {Object.entries(n.ni).map(([k, o]) => <div key={k}><Row l={`Letter ${k}, pay`}>{less(o.gross)}</Row><Row l="Their National Insurance">{less(o.ee)}</Row><Row l="Ours on top">{less(o.er)}</Row></div>)}
+      <Part>This tax year so far</Part><Row l="Taxable pay">{gbp(y.pay)}</Row><Row l="Tax">{gbp(y.tax)}</Row>{!!(y.loan || x.keep.loan) && <Row l="Student loan">{gbp(y.loan)}</Row>}{!!(y.pg || x.keep.pg) && <Row l="Postgraduate loan">{gbp(y.pg)}</Row>}{!!(y.pension || x.keep.pension) && <Row l="Their pension payments">{gbp(y.pension)}</Row>}
       {Object.entries(y.ni).map(([k, o]) => <div key={k}><Row l={`Letter ${k}, pay`}>{gbp(o.gross)}</Row><Row l="Up to the lower limit">{gbp(o.lel)}</Row><Row l="Lower limit to the threshold">{gbp(o.pt)}</Row><Row l="Threshold to the upper limit">{gbp(o.uel)}</Row><Row l="Theirs">{gbp(o.ee)}</Row><Row l="Ours">{gbp(o.er)}</Row></div>)}
     </div>}</div>;
 }
 
 /** Look, type the login, send, and wait for the answer. job: what to send. */
-export function HmrcSend({ job, d, v, today, onClose, onChanged, onPerson, onSetup }) {
-  const { kind, run } = job, e = d.employer, year = run?.tax_year || job.year || job.empty?.year;
+export function HmrcSend({ job, d, v, onClose, onChanged, onPerson, onSetup }) {
+  const { kind, run } = job, today = ukToday(), person = kind === 'nvr' ? d.people.find(p => p.user_id === job.person.user_id) || job.person : null, e = d.employer, year = run?.tax_year || job.year || job.empty?.year;
   const ctx = useMemo(() => (run ? hmrcCtx(d, run, today) : null), [d, run, today]), st = useMemo(() => (ctx ? monthState(ctx) : null), [ctx]), report = st?.report;
   const passed = d.hmrc.some(m => m.status === 'accepted' && ['til', 'live'].includes(m.mode));
   const [mode, setMode] = useState(passed ? 'live' : 'til'), [late, setLate] = useState('G'), [user, setUser] = useState(''), [pass, setPass] = useState('');
   const claim = kind === 'fps' && !d.hmrc.some(m => m.kind === 'eps' && m.mode === 'live' && m.tax_year === year && !m.tax_month && ['sending', 'waiting', 'unsure'].includes(m.status)) ? allowanceToTell(e, year, d.hmrc) : undefined, [also, setAlso] = useState(true);
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [sent, setSent] = useState(null), [second, setSecond] = useState(null), [elsewhere, setElsewhere] = useState(false), [frozen, setFrozen] = useState(null);
-  const shown = frozen || report, gaps = employerMissing(e), missing = (sent ? [] : report?.missing) || [], ready = !gaps.length && !missing.length;
+  const shown = frozen || report, gaps = employerMissing(e), missing = frozen ? [] : report?.missing || (person ? personMissing(person).map(text => ({ user_id: person.user_id, text })) : []), ready = !gaps.length && !missing.length;
   const alive = useRef(true); useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const title = kind === 'fps' ? `${at(run.payday, { month: 'long', year: 'numeric' })} for HMRC` : kind === 'nvr' ? `Ask HMRC for ${v.nameOf(job.person.user_id)}'s number` : job.empty ? 'Nobody was paid' : allowanceToTell(e, year, d.hmrc) === false ? 'Stop the Employment Allowance' : 'Claim the Employment Allowance';
+  const [title] = useState(() => (kind === 'fps' ? `${at(run.payday, { month: 'long', year: 'numeric' })} for HMRC` : kind === 'nvr' ? `Ask HMRC for ${v.nameOf(job.person.user_id)}'s number` : job.empty ? 'Nobody was paid' : allowanceToTell(e, year, d.hmrc) === false ? 'Stop the Employment Allowance' : 'Claim the Employment Allowance'));
 
   const wait = useCallback(async (m, set) => {
     set(m);
@@ -134,13 +137,13 @@ export function HmrcSend({ job, d, v, today, onClose, onChanged, onPerson, onSet
     setBusy(true); setErr(''); setSent(null); setSecond(null);
     const login = { user_id_hmrc: user.trim(), password: pass };
     try {
-      const inner = kind === 'fps' ? fpsInner(e, run, report, late) : kind === 'nvr' ? nvrInner(e, [job.person]) : epsInner(e, year, job.empty ? { noPay: taxMonthDates(year, job.empty.month) } : { allowance: allowanceToTell(e, year, d.hmrc) });
+      const inner = kind === 'fps' ? fpsInner(e, run, report, late) : kind === 'nvr' ? nvrInner(e, [person]) : epsInner(e, year, job.empty ? { noPay: taxMonthDates(year, job.empty.month) } : { allowance: allowanceToTell(e, year, d.hmrc) });
       if (report) setFrozen(report);
-      let m = await call({ kind, mode: how, run_id: run?.id, tax_year: year, tax_month: job.empty?.month, user_id: job.person?.user_id, late, irmark: (await makeBody(kind, e, year, inner)).irmark, ...login });
+      let m = await call({ kind, mode: how, run_id: run?.id, tax_year: year, tax_month: job.empty?.month, user_id: person?.user_id, late, irmark: (await makeBody(kind, e, year, inner)).irmark, ...login });
       // The claim goes with the same login, so it is typed once.
       if (how === 'live' && claim && also && !['rejected', 'failed'].includes(m.status)) call({ kind: 'eps', mode: 'live', tax_year: year, irmark: (await makeBody('eps', e, year, epsInner(e, year, { allowance: true }))).irmark, ...login }).then(x => wait(x, setSecond)).catch(x => alive.current && setSecond({ status: 'failed', errors: [{ text: x.message }] })).finally(onChanged);
       if (how === 'live' && m.status !== 'rejected') { setPass(''); setUser(''); }
-      setBusy(false); onChanged(); m = await wait(m, setSent); if (how === 'til' && m.status === 'accepted' && alive.current) setMode('live'); onChanged();
+      setBusy(false); onChanged(); m = await wait(m, setSent); if (alive.current && !open(m)) { if (!(how === 'live' && ['accepted', 'unsure'].includes(m.status))) setFrozen(null); if (how === 'til' && m.status === 'accepted') setMode('live'); } onChanged();
     } catch (x) { if (alive.current) { setErr(x.message); setBusy(false); setFrozen(null); } onChanged(); }
   };
   const told = async () => { setBusy(true); setErr(''); try { await call({ kind: 'fps', mode: 'other', run_id: run.id }); onChanged(); onClose(); } catch (x) { setErr(x.message); setBusy(false); } };
@@ -165,7 +168,7 @@ export function HmrcSend({ job, d, v, today, onClose, onChanged, onPerson, onSet
       </div>}
       {err && <div role="alert" className="mt-4 text-[14px]" style={coral}>{err}</div>}
       <div className="mt-5 flex gap-2 flex-wrap">{ready && <Go disabled={busy} onClick={() => send()}>{busy ? 'Sending' : mode === 'til' ? 'Send the test' : 'Send to HMRC'}</Go>}<Plain onClick={onClose}>{ready ? 'Not now' : 'Close'}</Plain></div>
-      {kind === 'fps' && !missing.length && !sent && <div className="mt-5 pt-4 border-t text-[14px] text-muted" style={hair}>{elsewhere ? <><div className="text-paper">Say yes only if HMRC accepted these exact figures from Basic PAYE Tools. ServOS then carries on from them.</div><div className="mt-3 flex gap-2"><Go disabled={busy} onClick={told}>Yes, HMRC has these</Go><Plain onClick={() => setElsewhere(false)}>No</Plain></div></> : <button type="button" className="underline" onClick={() => setElsewhere(true)}>I sent this with HMRC Basic PAYE Tools</button>}</div>}
+      {kind === 'fps' && !missing.length && !sent && <div className="mt-5 pt-4 border-t text-[14px] text-muted" style={hair}>{elsewhere ? <><div className="text-paper">Give each person the same payroll number there as here. If it is different, HMRC thinks they have a second job.</div><div className="mt-2">{shown.people.map(x => <Row key={x.id} l={v.nameOf(x.id)}>Payroll number {x.p.payroll_no}</Row>)}</div><div className="text-paper mt-3">Say yes only when HMRC has accepted these exact figures and numbers. ServOS then carries on from them.</div><div className="mt-3 flex gap-2"><Go disabled={busy} onClick={told}>Yes, HMRC has these</Go><Plain onClick={() => setElsewhere(false)}>Not yet</Plain></div></> : <button type="button" className="underline" onClick={() => setElsewhere(true)}>Use HMRC Basic PAYE Tools instead</button>}</div>}
     </>}
   </MoneyModal>;
 }
