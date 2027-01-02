@@ -65,6 +65,16 @@ export function ageOn(dob, on) {
   return Y - y - (M < m || (M === m && D < d) ? 1 : 0);
 }
 
+/** The day someone reaches State Pension age. It goes from 66 to 67 a month at a
+ *  time for birthdays from 6 April 1960 to 5 March 1961 (Pensions Act 2014). */
+export function pensionDate(dob) {
+  const [y, m, d] = ymd(dob), band = (y - 1960) * 12 + (m - 4) + (d >= 6 ? 1 : 0), add = 66 * 12 + Math.max(0, Math.min(12, band));
+  const n = y * 12 + (m - 1) + add, Y = Math.floor(n / 12), M = n % 12, last = new Date(Date.UTC(Y, M + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(Y, M, Math.min(d, last))).toISOString().slice(0, 10);
+}
+/** The usual National Insurance letter on a payday: M under 21, C from State Pension age, else A. */
+export const niLetterFor = (dob, payday) => (!dob ? 'A' : ageOn(dob, payday) < 21 ? 'M' : payday >= pensionDate(dob) ? 'C' : 'A');
+
 // ── Income tax ──────────────────────────────────────────────────────────────
 /** 'S1257L', 'K475', 'BR', 'D0', 'NT', '0T', '1257L M1' into its parts, or null. */
 export function readTaxCode(raw) {

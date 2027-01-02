@@ -3,7 +3,8 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, FileText, Info, UserPlus } from
 import { supabase } from '../../lib/supabase';
 import { dayKey } from '../../lib/taskGrouping.js';
 import { MON_FRI } from '../../lib/ukPay.js';
-import { readCase, personFrom, yes, LOAN_FROM, LOAN_WHEN } from '../../lib/starter.js';
+import { firstPayYear } from '../../lib/payRun.js';
+import { readCase, taxDetails, changeWords, changesBank, yes, LOAN_FROM, LOAN_WHEN } from '../../lib/starter.js';
 import { templatesOf, varsFor, merge, gaps, rateWords, dayWords, downloadContract, NOTICE } from '../../lib/contracts.js';
 import { Card } from '../crm/ui.jsx';
 import { H } from '../money/MoneyHome.jsx';
@@ -20,6 +21,10 @@ export async function emailStarter(id) {
   if (error) { const said = await error.context?.json?.().catch(() => null); throw new Error(said?.error || 'The email could not be sent.'); }
 }
 export const DOC_NAMES = { RTW: 'ID', visaCheck: 'GOV.UK check page', p45: 'P45', shareCode: 'Share code', other: 'File' };
+
+const yearOf = (d, start) => firstPayYear(start, d.runs, d.startDay, d.employer.payday || 26);
+const paidNow = (d, id, today) => d.people.find(p => p.user_id === id && p.active && (!p.leave_on || p.leave_on >= today)) || null;
+const read = (o, d, today) => readCase(o, today, { paid: paidNow(d, o.user_id, today), payYear: yearOf(d, o.meta?.terms?.start_date) });
 
 /** Start someone, or change the terms of one that is open. */
 export function StartSheet({ d, edit, onClose, onSaved }) {
@@ -38,8 +43,9 @@ export function StartSheet({ d, edit, onClose, onSaved }) {
   const send = async () => {
     setBusy(true); setErr('');
     const terms = { ...t, name: t.name.trim(), job_title: t.job_title.trim() }; for (const k of ['weekly_hours', 'holiday_days', 'probation_months', 'full_sick_days']) terms[k] = Number(t[k]);
+    terms.tax_year = yearOf(d, t.start_date);
     let id;
-    try { id = must(await supabase.rpc('onboarding_start', { p: { user_id: who, terms, contractName: contracts.find(x => x.id === tpl)?.name || old.contractName, contractBody: body, contractText: merge(body, vars), offerText } })); }
+    try { id = must(await supabase.rpc('onboarding_start', { p: { user_id: who, ...(edit ? { case_id: edit.id, rev: edit.rev } : {}), terms, contractName: contracts.find(x => x.id === tpl)?.name || old.contractName, contractBody: body, contractText: merge(body, vars), offerText } })); }
     catch (e) { setErr(e.message); setBusy(false); return; }
     try { await emailStarter(id); onSaved(`The form is sent to ${t.name}.`); } catch (e) { onSaved(`The form is ready for ${t.name} under My pay, but: ${e.message}`, true); }
   };
@@ -70,11 +76,10 @@ export function StartSheet({ d, edit, onClose, onSaved }) {
 /** The list on the People tab, with any changes people have asked for. */
 export function StarterList({ d, busy, onNew, onOpen, onDecide }) {
   const today = dayKey(new Date()), open = d.cases.filter(x => x.status !== 'complete'), name = (id) => d.people.find(p => p.user_id === id)?.legal_name || d.profiles.find(p => p.id === id)?.display_name || 'Someone';
-  const said = (w) => [w.address && `Address: ${w.address}, ${w.postcode || ''}`, w.mobile && `Mobile: ${w.mobile}`, w.emergency_contact && `Emergency contact: ${[w.emergency_contact.name, w.emergency_contact.phone].filter(Boolean).join(', ')}`, w.sort_code && `New bank account: ${w.bank_account_name || ''}, ${w.sort_code}, ${w.account_number}. Ring them to check it was them before you say yes`].filter(Boolean).join('. ');
   return <>
-    {d.changes.length > 0 && <section><H count={d.changes.length}>Changes to check</H><Card>{d.changes.map(c => <Line key={c.id} icon={c.what.sort_code ? AlertTriangle : Info} tone={c.what.sort_code ? 'warn' : undefined} title={name(c.user_id)} sub={said(c.what)}><Go disabled={busy} onClick={() => onDecide(c, true)}>Yes, change it</Go><Plain disabled={busy} onClick={() => onDecide(c, false)}>No</Plain></Line>)}</Card></section>}
+    {d.changes.length > 0 && <section><H count={d.changes.length}>Changes to check</H><Card>{d.changes.map(c => <Line key={c.id} icon={changesBank(c.what) ? AlertTriangle : Info} tone={changesBank(c.what) ? 'warn' : undefined} title={name(c.user_id)} sub={changeWords(c.what)}><Go disabled={busy} onClick={() => onDecide(c, true)}>Yes, change it</Go><Plain disabled={busy} onClick={() => onDecide(c, false)}>No</Plain></Line>)}</Card></section>}
     <section><H count={open.length}>New starters</H><Card>
-      {open.map(o => { const r = readCase(o, today); return <Line key={o.id} icon={o.status === 'submitted' ? CheckCircle2 : Info} tone={o.status === 'submitted' ? 'ok' : undefined} title={o.meta.terms?.name || name(o.user_id)}
+      {open.map(o => { const r = read(o, d, today); return <Line key={o.id} icon={o.status === 'submitted' ? CheckCircle2 : Info} tone={o.status === 'submitted' ? 'ok' : undefined} title={o.meta.terms?.name || name(o.user_id)}
         sub={o.status === 'submitted' ? 'Finished. Check the answers and approve.' : r.left.length === r.total ? `${o.sent_at ? `Sent ${at(o.sent_at)}. ` : 'Not emailed yet. '}Not started.` : `${r.total - r.left.length} of ${r.total} done.`}><Plain onClick={() => onOpen(o.id)}>{o.status === 'submitted' ? 'Check' : 'Open'}</Plain></Line>; })}
       <Line icon={UserPlus} title="Someone new" sub="You fill in the job. They answer the questions, add their ID and sign."><Go onClick={onNew}>New starter</Go></Line></Card></section>
   </>;
@@ -84,14 +89,14 @@ export function StarterList({ d, busy, onNew, onOpen, onDecide }) {
 export function CasePage({ o, d, busy, err, clearErr, go: run, onBack, onEdit, onDone }) {
   // What went wrong is said next to the button that was pressed.
   const [spot, setSpot] = useState('top'), go = (fn, text, at = 'top') => { setSpot(at); return run(fn, text); }, Err = (at) => err && spot === at && <div role="alert" className="rounded-[12px] px-4 py-3 text-[15px] flex gap-3" style={{ background: 'rgb(var(--c-coral) / .14)', color: 'rgb(var(--c-coral-deep))' }}><span className="flex-1">{err}</span><button onClick={clearErr} className="font-semibold underline">Close</button></div>;
-  const today = dayKey(new Date()), r = readCase(o, today), { a, t } = r, [back, setBack] = useState(null), [rtw, setRtw] = useState({ method: yes(a.british) || !o.answers.share_code ? 'photo' : 'share_code', checkedOn: '', expires: '', ...(o.meta.rtw || {}) }), [edit, setEdit] = useState(false);
+  const today = dayKey(new Date()), paid = o.status !== 'complete' && paidNow(d, o.user_id, today), r = read(o, d, today), { a, t } = r, [back, setBack] = useState(null), [rtw, setRtw] = useState({ method: yes(a.british) || !o.answers.share_code ? 'photo' : 'share_code', checkedOn: '', expires: '', ...(o.meta.rtw || {}) }), [edit, setEdit] = useState(false);
   const who = t.name || r.name, by = (id) => d.profiles.find(p => p.id === id)?.display_name || 'someone', finished = o.status === 'submitted', done = o.status === 'complete';
   const see = (doc) => go(async () => { const w = window.open('', '_blank'); const { data, error } = await supabase.storage.from('wf-documents').createSignedUrl(doc.file_url, 300); if (error) { w?.close(); throw new Error('That file could not be opened.'); } if (w) { w.opener = null; w.location = data.signedUrl; } else window.location.href = data.signedUrl; });
   const facts = (rows) => <Card>{rows.filter(x => x[1]).map(([l, v]) => <div key={l} className="px-4 lg:px-5 py-3 border-b last:border-0 sm:flex gap-4" style={{ borderColor: 'var(--bdr)' }}><div className="text-[14px] text-muted sm:w-[230px] shrink-0">{l}</div><div className="text-[15px] text-paper whitespace-pre-line break-words min-w-0">{v}</div></div>)}</Card>;
   const yn = (v) => (v == null ? '' : yes(v) ? 'Yes' : 'No'), loans = (a.loans || []).map(l => [LOAN_FROM.find(x => x[0] === l.from)?.[1], (LOAN_WHEN[l.from] || []).find(x => x[0] === l.when)?.[1]].filter(Boolean).join(', ')).join('\n');
   const ids = o.docs.filter(x => x.type !== 'p45'), p45s = o.docs.filter(x => x.type === 'p45'), share = rtw.method === 'share_code';
   const doc = (x) => <Line key={x.id} icon={FileText} title={DOC_NAMES[x.type] || 'File'} sub={x.name}><Plain disabled={busy} onClick={() => see(x)}>Open</Plain></Line>;
-  const saveRtw = () => go(async () => { if (!rtw.checkedOn) throw new Error('Add the day you checked it.'); must(await supabase.rpc('onboarding_rtw', { p_id: o.id, p: { method: rtw.method, checkedOn: rtw.checkedOn, expires: rtw.expires || '' } })); setEdit(false); }, 'The right to work check is recorded.', 'rtw');
+  const saveRtw = () => go(async () => { if (!rtw.checkedOn) throw new Error('Add the day you checked it.'); must(await supabase.rpc('onboarding_rtw', { p_id: o.id, p: { method: rtw.method, checkedOn: rtw.checkedOn, expires: rtw.expires || '' }, p_rev: o.rev })); setEdit(false); }, 'The right to work check is recorded.', 'rtw');
   const remove = () => confirm(`Remove this form? ${who}'s answers and ID are deleted for good.`) && go(async () => { const paths = o.docs.map(x => x.file_url); if (paths.length) { const { error } = await supabase.storage.from('wf-documents').remove(paths); if (error) throw new Error('Their ID could not be deleted, so nothing was removed. Try again.'); } must(await supabase.rpc('onboarding_cancel', { p_id: o.id })); onBack(); }, 'The form is removed.', 'end');
   return <>
     <div><button onClick={onBack} className="text-[15px] font-semibold text-paper flex items-center gap-1.5 min-h-[42px]"><ArrowLeft size={18} /> People</button>
@@ -100,8 +105,10 @@ export function CasePage({ o, d, busy, err, clearErr, go: run, onBack, onEdit, o
     {Err('top')}
     {!done && <section><H count={r.stop.length + r.look.length}>Check first</H><Card>{r.stop.length + r.look.length === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing to fix" sub="Every answer is in, and the right to work check is recorded." />}{r.stop.map(x => <Line key={x} icon={AlertTriangle} tone="warn" title={x} />)}{r.look.map(x => <Line key={x} icon={Info} title={x} />)}</Card></section>}
     <section><H>What the system worked out</H><Card>
+      {paid ? <Line icon={CheckCircle2} tone="ok" title={`Tax code stays ${paid.tax_code}`} sub="They are on the payroll already, so their tax code, student loan and National Insurance letter stay as they are." /> : <>
       <Line icon={r.tax ? CheckCircle2 : Info} tone={r.tax ? 'ok' : undefined} title={r.tax ? `Tax code ${r.tax.tax_code}${r.tax.starter === 'p45' ? '' : `, statement ${r.tax.starter_code}`}` : 'Tax code'} sub={r.tax?.why || 'Waiting for their answers.'} />
       <Line icon={a.has_loan == null ? Info : CheckCircle2} tone={a.has_loan == null ? undefined : 'ok'} title={r.loan.student_loan || r.loan.postgrad_loan ? [r.loan.student_loan && `Student loan, plan ${r.loan.student_loan}`, r.loan.postgrad_loan && 'Postgraduate loan'].filter(Boolean).join(' and ') : 'Student loan: nothing to take'} sub={a.has_loan == null ? 'Waiting for their answers.' : r.loan.why} />
+      {a.dob && <Line icon={CheckCircle2} tone="ok" title={`National Insurance letter ${r.letter}`} sub={{ A: 'The usual one.', M: 'They are under 21, so ServOS pays no National Insurance on most of their pay.', C: 'They have reached State Pension age, so they pay none. Ask to see proof of their age.' }[r.letter]} />}</>}
       <Line icon={Info} title="Pension" sub={r.pension} /></Card></section>
     <section><H>Right to work</H><Card>{ids.map(doc)}
       {a.share_code && <Line icon={Info} title={`Share code ${a.share_code}`} sub={`Date of birth ${at(a.dob)}. Check it on GOV.UK, save the page it gives you as a PDF, and add it here.`}><Plain onClick={() => window.open('https://www.gov.uk/view-right-to-work', '_blank', 'noopener')}>Open GOV.UK</Plain></Line>}
@@ -116,7 +123,7 @@ export function CasePage({ o, d, busy, err, clearErr, go: run, onBack, onEdit, o
     <section><H>Their answers</H>{facts([['Legal name', r.name], ['Date of birth', at(a.dob)], ['Sex', { F: 'Female', M: 'Male' }[a.gender]], ['Address', [a.address, a.postcode].filter(Boolean).join('\n')], ['Mobile', a.mobile], ['National Insurance number', yes(a.no_ni) ? 'None yet' : a.ni_number], ['In an emergency', [a.ec_name, a.ec_relationship, a.ec_phone].filter(Boolean).join(', ')],
       ['P45', yes(a.has_p45) ? `Left ${at(a.p45_left)}${a.p45_code ? `, tax code ${a.p45_code}${yes(a.p45_month1) ? ', month 1' : ''}` : ''}${a.p45_pay ? `, pay £${a.p45_pay}, tax £${a.p45_tax}` : ''}` : yn(a.has_p45)], ['Another job', yn(a.other_job)], ['Gets a pension', yn(a.has_pension)], ['Another job or a benefit since April', yn(a.since_april)],
       ['Student loan', yes(a.has_loan) ? (yes(a.loan_stop) ? 'Yes, nothing to take yet' : loans) : yn(a.has_loan)], ['Paid into', a.sort_code && `${a.bank_account_name}\n${a.sort_code}, ${a.account_number}`], ['British or Irish', yn(a.british)], ['Hours', `${t.weekly_hours} a week, ${dayWords(t.work_days)}`], ['Holiday', `${t.holiday_days} days a year`]])}{p45s.length > 0 && <div className="mt-3"><Card>{p45s.map(doc)}</Card></div>}</section>
-    {Err('end')}{!done && <div className="flex gap-2 flex-wrap items-center"><Go disabled={busy || !finished || r.stop.length > 0} onClick={() => go(async () => { must(await supabase.rpc('onboarding_approve', { p_id: o.id, p_person: personFrom(o, today) })); onDone(); }, `${who} is on the payroll.`, 'end')}>Approve and add to payroll</Go>{finished && <Plain disabled={busy} onClick={() => setBack('')}>Ask them to change something</Plain>}<Plain disabled={busy} onClick={remove}>Remove</Plain></div>}
+    {Err('end')}{!done && <div className="flex gap-2 flex-wrap items-center"><Go disabled={busy || !finished || r.stop.length > 0} onClick={() => go(async () => { must(await supabase.rpc('onboarding_approve', { p_id: o.id, p_tax: paid ? {} : taxDetails(o, today), p_rev: o.rev })); onDone(); }, `${who} is on the payroll.`, 'end')}>Approve and add to payroll</Go>{finished && <Plain disabled={busy} onClick={() => setBack('')}>Ask them to change something</Plain>}<Plain disabled={busy} onClick={remove}>Remove</Plain></div>}
     {back != null && <MoneyModal title="What needs changing?" sub={`${who} sees this at the top of the form, and gets an email.`} onClose={() => setBack(null)}><textarea rows={4} className={field} value={back} onChange={e => setBack(e.target.value)} aria-label="What needs changing" />{Err('back') && <div className="mt-4">{Err('back')}</div>}<div className="mt-5 flex gap-2"><Go disabled={busy || !back.trim()} onClick={async () => { if (await go(async () => { must(await supabase.rpc('onboarding_back', { p_id: o.id, p_note: back })); await emailStarter(o.id); }, 'Sent back to them.', 'back')) setBack(null); }}>Send it back</Go><Plain onClick={() => setBack(null)}>Cancel</Plain></div></MoneyModal>}
   </>;
 }

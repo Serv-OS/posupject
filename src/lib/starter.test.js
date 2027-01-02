@@ -1,5 +1,9 @@
+import { needsFont } from './contracts.js';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { firstPayYear } from './payRun.js';
+import { pensionDate, niLetterFor } from './ukPay.js';
 import { describe, it, expect } from 'vitest';
-import { taxFor, loanFrom, p45Letter, p45Counts, stepsFor, firstOpen, tidy, NI_RE, cleanNi, cleanPostcode, readCase, personFrom, starterYear } from './starter.js';
+import { taxFor, loanFrom, p45Letter, p45Counts, stepsFor, firstOpen, tidy, NI_RE, cleanNi, cleanPostcode, readCase, taxDetails, changeWords, caseYear, starterYear } from './starter.js';
 import { readTaxCode } from './ukPay.js';
 import { BUILT_IN, varsFor, merge, gaps, insertAt, dayWords, isHeading, FIELDS, SAMPLE, readFile, contractPdf, templatesOf } from './contracts.js';
 
@@ -74,9 +78,18 @@ describe('checking and approving', () => {
     expect(readCase({ ...k, meta: { ...k.meta, rtw: { checkedOn: '2027-01-02' } } }, '2027-01-03').look[0]).toMatch(/after they started/);
     const photo = readCase({ ...k, meta: { ...k.meta, rtw: { method: 'photo', checkedOn: '2026-12-20' } } }, '2027-01-01'); expect(photo.stop).toEqual([]); expect(photo.look).toEqual([]);
   });
-  it('fills in the pay details', () => {
-    const p = personFrom(kase(), '2027-01-01');
-    expect(p).toMatchObject({ legal_name: 'Sam Lee Example', first_names: 'Sam Lee', last_name: 'Example', tax_code: '1257L', starter: 'A', starter_code: 'A', annual_salary: 30000, hourly_rate: null, sort_code: '000000', pay_from: '2026-12-27', employed_from: '2026-12-27', student_loan: null, leave_entitlement_days: 28 });
+  it('sends only what was worked out, never pay or bank details', () => {
+    expect(taxDetails(kase(), '2027-01-01')).toEqual({ tax_code: '1257L', starter: 'A', starter_code: 'A', p45_pay: 0, p45_tax: 0, p45_year: null, student_loan: null, postgrad_loan: false, ni_letter: 'A' });
+  });
+  it('someone already paid is not stopped by the tax questions', () => {
+    const k = kase(); k.answers = { ...k.answers, other_job: null }; expect(readCase(k, '2027-01-01').stop.length).toBe(1);
+    const r = readCase(k, '2027-01-01', { paid: { tax_code: '1100L', regulars: [{ id: 1 }] }, payYear: 2027 }); expect(r.stop).toEqual([]); expect(r.look.join()).toMatch(/repeating/);
+  });
+  it('a first payday that moves into a new tax year has to be sent again', () => { expect(readCase(kase(), '2027-01-01', { payYear: 2026 }).stop).toEqual([]); expect(readCase(kase(), '2027-01-01', { payYear: 2027 }).stop.join()).toMatch(/2027 to 2028/); });
+  it('answers that are not what they should be do not break the page', () => { const k = kase(); for (const loans of ['x', [1, 'x', null], { a: 1 }]) expect(() => readCase({ ...k, answers: { ...k.answers, has_loan: true, loan_stop: false, loans } }, '2027-01-01')).not.toThrow(); });
+  it('says every part of a change', () => {
+    expect(changeWords({ mobile: '07700900111', address: '', postcode: '' })).toBe('Address: empty. Mobile: 07700900111'); expect(changeWords({ bank_account_name: 'S Example' })).toMatch(/New bank account: S Example/);
+    expect(changeWords({ emergency_contact: { name: 'Pat', relationship: 'Friend', phone: '1' } })).toBe('Emergency contact: Pat, Friend, 1');
   });
   it('low pay is flagged', () => { const k = kase(); expect(readCase({ ...k, meta: { ...k.meta, terms: { ...terms, pay_type: 'hourly', hourly_rate: 9 } } }, '2027-01-01').look.join()).toMatch(/minimum wage/); });
 });
@@ -92,4 +105,32 @@ describe('contracts', () => {
   it('your own come before the ready made ones', () => { expect(templatesOf([{ id: 'a', kind: 'contract', name: 'Mine' }], 'contract').map(t => t.id)).toEqual(['a', 'builtin-contract']); });
   it('reads text files and explains the rest', async () => { expect(await readFile({ name: 'a.txt', text: async () => 'hello' })).toEqual({ text: 'hello' }); expect((await readFile({ name: 'a.pdf' })).error).toMatch(/PDF/); });
   it('makes the signed PDF', async () => { const d = await contractPdf({ text: merge(BUILT_IN[0].body, vars), signature: { name: 'Sam Example', signedAt: '2027-01-01T10:00:00Z' } }); expect(d.getNumberOfPages()).toBeGreaterThan(1); });
+});
+
+describe('around the new tax year', () => {
+  const runs = [], base = { has_p45: true, p45_code: '1100L', p45_pay: '9000', p45_tax: '500', p45_left: '2027-03-20' };
+  it('goes by the first payday, not the start date', () => {
+    expect(firstPayYear('2027-03-26', runs, 27, 26)).toBe(2026); expect(firstPayYear('2027-03-29', runs, 27, 26)).toBe(2027); expect(firstPayYear('2026-12-27', runs, 27, 26)).toBe(2026); expect(firstPayYear('2024-01-01', runs, 27, 26)).toBe(2026); expect(firstPayYear('', runs, 27, 26)).toBe(null);
+    expect(firstPayYear('2027-03-01', [{ status: 'approved', period_end: '2027-03-26' }], 27, 26)).toBe(2027);
+  });
+  it('a P45 from the old year gives the normal code, one month at a time', () => expect(taxFor(base, { year: 2027, start: '2027-03-29' })).toMatchObject({ tax_code: '1257L M1', p45_pay: 0, starter_code: 'B' }));
+  it('March pay approved in April still carries the P45 on', () => { const t = { start_date: '2027-03-01', tax_year: 2026 }; expect(caseYear(t, '2027-04-07')).toBe(2026); expect(taxFor(base, { year: caseYear(t, '2027-04-07'), start: t.start_date })).toMatchObject({ tax_code: '1100L', p45_pay: 9000, p45_tax: 500 }); });
+  it('is not asked about a tax year that had not begun', () => { const a = { has_p45: false, other_job: false, has_pension: false }; expect(stepsFor(a, { year: 2027, start: '2027-03-29', docs: [] }).some(s => s.id === 'since_april')).toBe(false); expect(stepsFor(a, { year: 2026, start: '2026-12-27', docs: [] }).some(s => s.id === 'since_april')).toBe(true); expect(taxFor(a, { year: 2027, start: '2027-03-29' })).toMatchObject({ tax_code: '1257L', starter_code: 'A' }); });
+});
+
+describe('National Insurance letter', () => {
+  it('State Pension age moves a month at a time', () => { expect(pensionDate('1960-04-05')).toBe('2026-04-05'); expect(pensionDate('1960-04-06')).toBe('2026-05-06'); expect(pensionDate('1960-05-05')).toBe('2026-06-05'); expect(pensionDate('1960-05-06')).toBe('2026-07-06'); expect(pensionDate('1960-07-31')).toBe('2026-11-30'); expect(pensionDate('1961-02-28')).toBe('2028-01-28'); expect(pensionDate('1961-03-06')).toBe('2028-03-06'); expect(pensionDate('1970-01-01')).toBe('2037-01-01'); });
+  it('goes by age on payday', () => { expect(niLetterFor('2006-01-27', '2027-01-26')).toBe('M'); expect(niLetterFor('2006-01-26', '2027-01-26')).toBe('A'); expect(niLetterFor('1950-01-01', '2027-01-26')).toBe('C'); expect(niLetterFor('1990-01-01', '2027-01-26')).toBe('A'); });
+});
+
+describe('typed amounts and names', () => {
+  it('pounds and commas are fine', () => expect(tidy({ p45_pay: '£15,000.00', p45_tax: ' 1,100 ' })).toEqual({ p45_pay: '15000.00', p45_tax: '1100' }));
+  it('tax with no pay is fine once month 1 is checked', () => { const c = { year: 2026, docs: [{ type: 'p45' }] }, a = { has_p45: true, p45_left: '2026-12-01', p45_code: '1257L', p45_tax: '100', p45_month1: true }, s = stepsFor(a, c).find(x => x.id === 'p45_rest'); expect(s.check(a, c)).toBe(''); expect(s.check({ ...a, p45_month1: false, p45_pay: '50' }, c)).toMatch(/more than/); });
+  it('only fetches a font for a name that needs one', async () => {
+    expect(needsFont('Zoë O’Brien – £30,000')).toBe(false); expect(needsFont('Łukasz Żółć')).toBe(true);
+    const asked = [], font = async (b) => { asked.push(b); return readFileSync(`node_modules/dejavu-fonts-ttf/ttf/DejaVuSans${b ? '-Bold' : ''}.ttf`, 'latin1'); };
+    await contractPdf({ text: '1. Pay\nDear Zoë' }, font); expect(asked).toEqual([]);
+    const doc = await contractPdf({ text: '1. Pay\nDear Łukasz Żółć', signature: { name: 'Łukasz Żółć', signedAt: '2027-01-01T10:00:00Z' } }, font); expect(asked).toEqual([false, true]); expect(Object.keys(doc.getFontList())).toContain('own');
+    if (process.env.PDF_OUT) writeFileSync(process.env.PDF_OUT, Buffer.from(doc.output('arraybuffer')));
+  });
 });

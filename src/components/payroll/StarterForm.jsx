@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowLeft, Check, FileText, Plus, Trash2, Upload, X } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { dayKey } from '../../lib/taskGrouping.js';
-import { stepsFor, firstOpen, say, tidy, yes, starterYear, p45Counts, LOAN_FROM, LOAN_WHEN } from '../../lib/starter.js';
+import { stepsFor, firstOpen, say, tidy, yes, ctxFor, STEPS, p45Counts, LOAN_FROM, LOAN_WHEN } from '../../lib/starter.js';
 import { dayWords, rateWords, isHeading, downloadContract } from '../../lib/contracts.js';
 import { Go, Plain } from '../money/shared.jsx';
 
@@ -33,17 +33,27 @@ export function FileButton({ label, disabled, onFile }) {
  * phone. Every answer is saved as they go. */
 export default function StarterForm({ profile, start, onClose }) {
   const [o, setO] = useState(start), [a, setA] = useState(start.answers || {}), today = dayKey(new Date());
-  const ctx = (x) => ({ today, year: starterYear(x.terms?.start_date, today), docs: x.docs || [], offer: x.offerText, accepted: !!x.offerAccepted, signed: !!x.signature });
+  const ctx = (x) => ctxFor(x, today);
   const [id, setId] = useState(() => stepsFor(start.answers || {}, ctx(start))[firstOpen(start.answers || {}, ctx(start))].id);
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [name, setName] = useState(''), [fix, setFix] = useState(false), top = useRef(null);
   const c = ctx(o), steps = stepsFor(a, c), i = Math.max(0, steps.findIndex(s => s.id === id)), s = steps[i], done = o.status !== 'inProgress';
-  const set = (k, v) => { setErr(''); setA(x => ({ ...x, [k]: v })); };
+  // Any change after "these are right" needs them to say it again.
+  const set = (k, v) => { setErr(''); setA(x => ({ ...x, ...(k !== 'declared' && x.declared ? { declared: false } : {}), [k]: v })); };
   useEffect(() => { top.current?.scrollTo?.(0, 0); }, [id, done]);
   useEffect(() => { const was = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = was; }; }, []);
 
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); return true; } catch (e) { setErr(e.message || 'That did not work. Try again.'); return false; } finally { setBusy(false); } };
-  const reload = async () => { const x = await rpc('my_onboarding'); setO(x); return x; };
-  const save = async () => { const t = tidy(a), p = Object.fromEntries((s.keys || []).filter(k => t[k] !== undefined).map(k => [k, t[k]])); if (Object.keys(p).length) await rpc('my_onboarding_save', { p }); setA(t); return t; };
+  const reload = async () => { const x = await rpc('my_onboarding'); if (!x) { onClose(); return o; } setO(x); return x; };
+  // Sends every answer that differs from what is saved, not only this screen's,
+  // so the check page can never show something that was not kept. An answer that
+  // is not finished waits until it is.
+  const save = async () => {
+    const t = tidy(a), p = {};
+    for (const x of STEPS) if (x.keys && (x.id === 'check' || x.id === s.id || !x.check(t, c) || (x.when && !x.when(t, c)))) for (const k of x.keys) if (t[k] !== undefined && JSON.stringify(t[k]) !== JSON.stringify(o.answers?.[k])) p[k] = t[k];
+    if (Object.keys(p).length) { await rpc('my_onboarding_save', { p }); setO(x => ({ ...x, answers: { ...x.answers, ...p } })); }
+    setA(t); return t;
+  };
+  const keep = async () => { if (!s.check(tidy(a), c) || s.id === 'check') await save(); };
   const next = () => run(async () => {
     const wrong = s.check(tidy(a), c); if (wrong) throw new Error(wrong);
     const t = await save(), list = stepsFor(t, c);
@@ -53,9 +63,10 @@ export default function StarterForm({ profile, start, onClose }) {
     setId(fix ? list[Math.min(open < 0 ? list.length - 1 : open, list.findIndex(x => x.id === 'check'))].id : list[Math.min(here + 1, list.length - 1)].id);
     if (fix && (open < 0 || open >= list.findIndex(x => x.id === 'check'))) setFix(false);
   });
-  const back = () => { setErr(''); setId(steps[Math.max(0, i - 1)].id); };
+  const back = () => run(async () => { await keep(); setId(steps[Math.max(0, i - 1)].id); });
+  const [lost, setLost] = useState(false), leave = async () => { if (done || lost || await run(keep)) onClose(); else { setLost(true); setErr('Your last answer is not saved. Check your signal and press Next, or close again to leave it.'); } };
   const upload = (type) => (file) => run(async () => { await addFile(profile.id, file, type, (p, n) => rpc('my_onboarding_doc', { p_type: type, p_path: p, p_name: n })); await reload(); });
-  const drop = (d) => run(async () => { const { error } = await supabase.storage.from('wf-documents').remove([d.file_url]); if (error) throw new Error('That file could not be removed. Try again.'); await rpc('my_onboarding_doc_remove', { p_doc: d.id }); await reload(); });
+  const drop = (d) => run(async () => { try { await rpc('my_onboarding_doc_remove', { p_doc: d.id }); await supabase.storage.from('wf-documents').remove([d.file_url]); } finally { await reload(); } });
 
   const input = (k, label, x = {}) => <label className="block"><span className="block text-[15px] font-medium text-paper mb-1.5">{label}</span>{x.rows ? <textarea className={box} rows={x.rows} value={a[k] ?? ''} onChange={e => set(k, e.target.value)} /> : <input className={box} value={a[k] ?? ''} onChange={e => set(k, e.target.value)} {...x} />}</label>;
   const choice = (val, opts, pick) => <div className="space-y-2.5">{opts.map(([v, l]) => { const on = val === v; return <button key={String(v)} type="button" aria-pressed={on} onClick={() => pick(v)} className="w-full min-h-[56px] px-4 py-3 rounded-[12px] border text-left text-[17px] font-medium text-paper flex items-center gap-3" style={on ? { borderColor: 'rgb(var(--c-primary-deep))', background: 'rgb(var(--c-primary) / .14)' } : { borderColor: 'rgb(var(--c-text) / .22)' }}>
@@ -68,7 +79,7 @@ export default function StarterForm({ profile, start, onClose }) {
   const yn = (v) => (v == null ? '' : yes(v) ? 'Yes' : 'No'), loanWords = (a.loans || []).map(l => `${LOAN_FROM.find(x => x[0] === l.from)?.[1] || ''}${l.when ? `, ${(LOAN_WHEN[l.from] || []).find(x => x[0] === l.when)?.[1]?.toLowerCase() || ''}` : ''}`).join('\n');
 
   const body = {
-    offer: () => <><div className="rounded-[14px] border p-5" style={{ borderColor: 'rgb(var(--c-text) / .15)' }}><Words text={o.offerText} /></div>{o.offerAccepted ? <p className="text-[16px] text-paper flex items-center gap-2"><Check size={18} /> You accepted this on {at(o.offerAccepted.acceptedAt)}.</p> : <Go disabled={busy} onClick={() => run(async () => { await rpc('my_onboarding_accept'); await reload(); })}>Accept the offer</Go>}</>,
+    offer: () => <><div className="rounded-[14px] border p-5" style={{ borderColor: 'rgb(var(--c-text) / .15)' }}><Words text={o.offerText} /></div>{o.offerAccepted ? <p className="text-[16px] text-paper flex items-center gap-2"><Check size={18} /> You accepted this on {at(o.offerAccepted.acceptedAt)}.</p> : <Go disabled={busy} onClick={() => run(async () => { try { await rpc('my_onboarding_accept', { p_seen: o.offerText }); } finally { await reload(); } })}>Accept the offer</Go>}</>,
     job: () => <>{facts([['Job title', t.job_title], ['Pay', `${rateWords(t)}, before tax`], ['Hours', `${t.weekly_hours} a week, ${dayWords(t.work_days)}`], ['Start date', at(t.start_date)], ['Where you work', t.place_of_work]])}{choice(a.terms_ok == null ? null : yes(a.terms_ok), [[true, 'Yes, that is right'], [false, 'No, something is wrong']], v => set('terms_ok', v))}{a.terms_ok === false && input('terms_note', 'What is wrong?', { rows: 3 })}</>,
     name: () => <>{input('first_names', 'First names', { autoComplete: 'given-name' })}{input('last_name', 'Last name', { autoComplete: 'family-name' })}</>,
     dob: () => input('dob', 'Date of birth', { type: 'date', max: today }),
@@ -104,7 +115,7 @@ export default function StarterForm({ profile, start, onClose }) {
     <div className="shrink-0 border-b" style={{ borderColor: 'rgb(var(--c-text) / .15)', paddingTop: 'env(safe-area-inset-top)' }}>{head}</div>
     <div ref={top} className="flex-1 min-h-0 overflow-y-auto"><div className="max-w-[640px] mx-auto px-5 py-7 space-y-6">{inside}</div></div>
     {foot && <div className="shrink-0 border-t" style={{ borderColor: 'rgb(var(--c-text) / .15)', paddingBottom: 'env(safe-area-inset-bottom)' }}><div className="max-w-[640px] mx-auto px-5 py-3.5">{foot}</div></div>}</div>, document.body);
-  const close = <button onClick={onClose} aria-label="Close. Your answers are saved" className="p-3 -mr-3 text-muted hover:text-paper"><X size={22} /></button>;
+  const close = <button onClick={leave} disabled={busy} aria-label="Close" className="p-3 -mr-3 text-muted hover:text-paper"><X size={22} /></button>;
 
   if (done) return shell(<div className="max-w-[640px] mx-auto px-5 py-2 flex items-center justify-end">{close}</div>, <><h1 className="text-[28px] font-bold text-paper leading-tight">All done, thank you</h1><p className="text-[17px] text-paper">We will check your answers. If anything needs changing we will tell you here.</p>
     <div className="flex gap-2 flex-wrap"><Go onClick={onClose}>Close</Go><Plain onClick={() => downloadContract({ text: o.contractText, signature: o.signature })}>Download your contract</Plain></div></>);
@@ -112,7 +123,7 @@ export default function StarterForm({ profile, start, onClose }) {
   const bullets = say(s.bullets, a, c);
   return shell(<div className="max-w-[640px] mx-auto px-5 pt-2 pb-3"><div className="flex items-center justify-between"><div className="flex items-center gap-1">{i > 0 && <button onClick={back} disabled={busy} aria-label="Back" className="p-3 -ml-3 text-paper"><ArrowLeft size={22} /></button>}<span className="text-[15px] font-semibold text-paper">{s.part}</span></div><div className="flex items-center gap-2"><span className="text-[14px] text-muted tabular-nums">{i + 1} of {steps.length}</span>{close}</div></div>
     <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--ink-soft)' }}><div className="h-full rounded-full transition-all" style={{ width: `${((i + 1) / steps.length) * 100}%`, background: 'rgb(var(--c-primary))' }} /></div></div>,
-  <>{o.note && <div className="rounded-[12px] px-4 py-3 text-[16px] text-paper" style={{ background: 'rgb(var(--c-amber) / .16)' }}><b>Please change this:</b> {o.note}</div>}
+  <>{o.note && <div className="rounded-[12px] px-4 py-3 text-[16px] text-paper" style={{ background: 'rgb(var(--c-amber) / .16)' }}><b>Before you finish:</b> {o.note}</div>}
     <div><h1 className="text-[26px] font-bold text-paper leading-tight">{say(s.title, a, c)}</h1>{s.hint && <p className="text-[16px] text-muted mt-2">{s.hint}</p>}{bullets && <ul className="mt-4 space-y-2 list-disc pl-5 text-[17px] text-paper">{bullets.map(b => <li key={b}>{b}</li>)}</ul>}</div>
     {body[s.id]()}
     {err && <div role="alert" className="text-[16px] font-medium" style={{ color: 'rgb(var(--c-coral-deep))' }}>{err}</div>}</>,

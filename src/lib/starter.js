@@ -5,7 +5,7 @@
 //  * HMRC starter checklist, 12/25: the tax and student loan questions
 //  * GOV.UK "Work out your new employee's tax code", every branch
 //  * Home Office employer's guide to right to work checks, October 2026
-import { TAX_YEARS, taxPeriod, readTaxCode, pensionDuty, minimumWage, ageOn } from './ukPay.js';
+import { TAX_YEARS, taxPeriod, readTaxCode, pensionDuty, minimumWage, ageOn, niLetterFor } from './ukPay.js';
 
 const iso = (d) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const yes = (v) => v === true || v === 'yes';
@@ -24,6 +24,12 @@ const money = (v) => v !== '' && v != null && Number.isFinite(Number(v)) && Numb
 // ── Tax ─────────────────────────────────────────────────────────────────────
 /** The tax year their first pay falls in: when they start, or now if that has passed. */
 export const starterYear = (start, today) => taxPeriod(start && start > today ? start : today).year;
+/** The tax year a form is about. Payroll works it out from the first payday and keeps it with the job. */
+export const caseYear = (terms, today) => Number(terms?.tax_year) || starterYear(terms?.start_date, today);
+/** What the questions need to know about a form. */
+export const ctxFor = (x, today) => ({ today, year: caseYear(x?.terms, today), start: x?.terms?.start_date, docs: x?.docs || [], offer: x?.offerText, accepted: !!x?.offerAccepted, signed: !!x?.signature });
+// Someone who starts before the new tax year, and is first paid in it, has had no other job in it.
+const before = (year, start) => !!start && start < `${year}-04-06`;
 /** A P45 counts when the job ended this tax year or last. Older, and HMRC asks the three questions instead. */
 export const p45Counts = (a, year) => yes(a.has_p45) && !!a.p45_left && a.p45_left >= `${year - 1}-04-06`;
 /** HMRC wants a letter even with a P45: C for BR, 0T and the D codes, else B. */
@@ -41,8 +47,8 @@ export function taxFor(a, { year, start }) {
       warn: start && start < `${year}-05-25` ? 'They started before 25 May with a P45 from last tax year. Check the code on GOV.UK.' : '' };
   }
   if (yes(a.other_job) || yes(a.has_pension)) return { ...none, starter: 'C', starter_code: 'C', tax_code: 'BR', why: yes(a.other_job) ? 'They have another job, so the tax free amount is used there.' : 'They get a pension, so the tax free amount is used there.' };
-  if (yes(a.since_april)) return { ...none, starter: 'B', starter_code: 'B', tax_code: `${plain} M1`, why: 'They had another job or a taxable benefit since April, and there is no P45.' };
-  if (no(a.other_job) && no(a.has_pension) && no(a.since_april)) return { ...none, starter: 'A', starter_code: 'A', tax_code: plain, why: 'This is their first job since April. They get the tax free amount from April onwards.' };
+  if (yes(a.since_april) && !before(year, start)) return { ...none, starter: 'B', starter_code: 'B', tax_code: `${plain} M1`, why: 'They had another job or a taxable benefit since April, and there is no P45.' };
+  if (no(a.other_job) && no(a.has_pension) && (no(a.since_april) || before(year, start))) return { ...none, starter: 'A', starter_code: 'A', tax_code: plain, why: 'This is their first job since April. They get the tax free amount from April onwards.' };
   return null;
 }
 
@@ -81,10 +87,10 @@ export const STEPS = [
   { id: 'p45', part: 'Tax', title: 'Do you have a P45 from your last job?', hint: 'It is the form an employer gives you when you leave. If you only worked for yourself, say no.', keys: ['has_p45'], check: (a) => (a.has_p45 == null ? 'Choose yes or no.' : '') },
   { id: 'p45_left', part: 'Tax', title: 'When did that job end?', hint: 'It is the leaving date on your P45.', keys: ['p45_left'], when: (a) => yes(a.has_p45), check: (a, c) => (!a.p45_left ? 'Add the leaving date.' : a.p45_left > c.today ? 'That date is in the future.' : '') },
   { id: 'p45_rest', part: 'Tax', title: 'What does your P45 say?', hint: 'Copy these from part 2 or part 3.', keys: ['p45_code', 'p45_month1', 'p45_pay', 'p45_tax'], when: (a, c) => p45Counts(a, c.year),
-    check: (a, c) => (!readTaxCode(a.p45_code) ? 'The tax code should look like 1257L.' : !c.docs.some(d => d.type === 'p45') ? 'Add a photo of your P45.' : a.p45_left >= `${c.year}-04-06` && !yes(a.p45_month1) && !(money(a.p45_pay) && money(a.p45_tax)) ? 'Add the total pay and total tax. Put 0 if it says 0.' : Number(a.p45_tax || 0) > Number(a.p45_pay || 0) ? 'The tax is more than the pay. Check them.' : '') },
+    check: (a, c) => (!readTaxCode(a.p45_code) ? 'The tax code should look like 1257L.' : !c.docs.some(d => d.type === 'p45') ? 'Add a photo of your P45.' : a.p45_left >= `${c.year}-04-06` && !yes(a.p45_month1) && !(money(a.p45_pay) && money(a.p45_tax)) ? 'Add the total pay and total tax. Put 0 if it says 0.' : a.p45_left >= `${c.year}-04-06` && !yes(a.p45_month1) && Number(a.p45_tax) > Number(a.p45_pay) ? 'The tax is more than the pay. Check them.' : '') },
   { id: 'other_job', part: 'Tax', title: 'Do you have another job?', hint: 'A job where someone employs you. Working for yourself does not count.', keys: ['other_job'], when: (a, c) => !p45Counts(a, c.year), check: (a) => (a.other_job == null ? 'Choose yes or no.' : '') },
   { id: 'has_pension', part: 'Tax', title: 'Do you get a pension?', hint: 'A State, workplace or private pension that pays you money now. Paying into one does not count.', keys: ['has_pension'], when: (a, c) => !p45Counts(a, c.year) && no(a.other_job), check: (a) => (a.has_pension == null ? 'Choose yes or no.' : '') },
-  { id: 'since_april', part: 'Tax', title: (a, c) => `Since 6 April ${c.year}, have you had any of these?`, keys: ['since_april'], when: (a, c) => !p45Counts(a, c.year) && no(a.other_job) && no(a.has_pension),
+  { id: 'since_april', part: 'Tax', title: (a, c) => `Since 6 April ${c.year}, have you had any of these?`, keys: ['since_april'], when: (a, c) => !p45Counts(a, c.year) && no(a.other_job) && no(a.has_pension) && !before(c.year, c.start),
     bullets: ['Another job that has ended', "Jobseeker's Allowance", 'Employment and Support Allowance', 'Incapacity Benefit'], hint: 'Working for yourself does not count. Put what you earned on your Self Assessment tax return.', check: (a) => (a.since_april == null ? 'Choose yes or no.' : '') },
   { id: 'loan', part: 'Student loan', title: 'Do you have a student or postgraduate loan?', keys: ['has_loan'], check: (a) => (a.has_loan == null ? 'Choose yes or no.' : '') },
   { id: 'loan_stop', part: 'Student loan', title: 'Are any of these true?', keys: ['loan_stop'], when: (a) => yes(a.has_loan), bullets: (a, c) => ['You are still on the course the loan is for', `You finished or left the course after 6 April ${c.year}`, 'You have paid it all back', 'You pay the Student Loans Company by Direct Debit, near the end of the loan'], check: (a) => (a.loan_stop == null ? 'Choose yes or no.' : '') },
@@ -108,6 +114,7 @@ export function tidy(a) {
   if ('sort_code' in out) out.sort_code = digits(out.sort_code);
   if ('account_number' in out) out.account_number = digits(out.account_number);
   if ('share_code' in out) out.share_code = cleanShare(out.share_code);
+  for (const k of ['p45_pay', 'p45_tax']) if (typeof out[k] === 'string') out[k] = out[k].replace(/[£,\s]/g, '');
   if ('p45_code' in out && out.p45_code) out.p45_code = String(out.p45_code).toUpperCase().trim();
   for (const k of ['first_names', 'last_name', 'address', 'ec_name', 'ec_phone', 'mobile', 'bank_account_name']) if (typeof out[k] === 'string') out[k] = out[k].trim();
   return out;
@@ -116,33 +123,41 @@ export function tidy(a) {
 // ── What payroll gets ───────────────────────────────────────────────────────
 export const monthlyPay = (t) => (t.pay_type === 'hourly' ? Number(t.hourly_rate || 0) * Number(t.weekly_hours || 0) * 52 / 12 : Number(t.annual_salary || 0) / 12);
 
-/** One new starter, worked out: pay details, the reasons, what stops it and what to look at. */
-export function readCase(o, today) {
-  const a = o.answers || {}, t = o.meta?.terms || {}, year = starterYear(t.start_date, today), docs = o.docs || [];
-  const c = { today, year, docs, offer: o.meta?.offerText, accepted: !!o.meta?.offerAccepted, signed: !!o.meta?.signature };
+/** One new starter, worked out: pay details, the reasons, what stops it and what to look at.
+ *  paid: their pay details if they are on the payroll already. payYear: the tax year of their first payday as it is now. */
+export function readCase(o, today, { paid = null, payYear = null } = {}) {
+  const a = { ...(o.answers || {}), loans: Array.isArray(o.answers?.loans) ? o.answers.loans.filter(l => l && typeof l === 'object') : [] }, t = o.meta?.terms || {};
+  const c = ctxFor({ ...o.meta, docs: o.docs }, today), { year } = c;
   const tax = taxFor(a, { year, start: t.start_date }), loan = loanFrom(a, year), rtw = o.meta?.rtw, list = stepsFor(a, c), left = list.filter(s => s.check(a, c));
   const pay = monthlyPay(t), duty = TAX_YEARS[year] ? pensionDuty({ dob: a.dob, pay, payday: today, year }) : 'unknown';
   const pension = { must_join: 'They must join a pension, within 6 weeks of starting. They pay 5% and ServOS pays 3%.', can_ask: 'They do not have to join a pension, but they can ask to.', none: 'They are too young for a pension.', check_age: 'Check their State Pension age first.', unknown: 'Needs their date of birth.' }[duty];
   const stop = [], look = [];
   if (o.status === 'inProgress') stop.push(o.meta?.note ? 'They have been asked to change something.' : left.length ? `They have ${left.length} ${left.length === 1 ? 'question' : 'questions'} left.` : 'They have not pressed Finish yet.');
-  if (o.status !== 'inProgress') { if (!tax || !readTaxCode(tax.tax_code)) stop.push('The tax code cannot be worked out. Ask them to check the tax questions.'); if (!rtw) stop.push('Check their right to work, and record it below.'); }
+  if (o.status !== 'inProgress') { if (!paid && (!tax || !readTaxCode(tax.tax_code))) stop.push('The tax code cannot be worked out. Ask them to check the tax questions.'); if (!rtw) stop.push('Check their right to work, and record it below.'); }
+  if (!paid && payYear && payYear !== year) stop.push(`Their first payday is now in the ${payYear} to ${payYear + 1} tax year. Press Change the terms and send it again, so the tax questions are right.`);
+  if (paid?.regulars?.length) look.push('They have repeating pay or deductions set up already. Look at them on their pay.');
   if (no(a.terms_ok)) look.push(`They say the job details are wrong: ${a.terms_note}`);
-  if (tax?.warn) look.push(tax.warn);
+  if (!paid && tax?.warn) look.push(tax.warn);
   if (rtw && t.start_date && rtw.checkedOn > t.start_date) look.push(`The right to work check was on ${iso(rtw.checkedOn)}, after they started. It should be done before.`);
   if (!rtw && t.start_date && t.start_date <= today) look.push('Their start date has passed and their right to work is not checked yet. Do it now.');
   if (o.meta?.signature && t.start_date && String(o.meta.signature.signedAt).slice(0, 10) > t.start_date) look.push('They signed the contract after their first day. They should have it on or before day one.');
   if (yes(a.no_ni)) look.push('They have no National Insurance number yet. They can apply on GOV.UK. Leave it empty until it comes.');
   const wage = t.pay_type === 'hourly' ? Number(t.hourly_rate) : Number(t.annual_salary || 0) / (52 * Number(t.weekly_hours || 40)), min = a.dob && t.start_date ? minimumWage(a.dob, t.start_date) : 0;
   if (min && wage < min) look.push(`£${(Math.floor(wage * 100 + 1e-6) / 100).toFixed(2)} an hour is under the minimum wage of £${min.toFixed(2)}.`);
-  return { a, t, year, tax, loan, pension, duty, stop, look, left, total: list.length, name: [a.first_names, a.last_name].filter(Boolean).join(' ') };
+  const letter = niLetterFor(a.dob, t.start_date && t.start_date > today ? t.start_date : today);
+  return { a, t, year, tax, loan, letter, pension, duty, stop, look, left, total: list.length, name: [a.first_names, a.last_name].filter(Boolean).join(' ') };
 }
 
-/** The pay details an approved form fills in. */
-export function personFrom(o, today) {
-  const { a, t, tax, loan, name } = readCase(o, today);
-  return { user_id: o.user_id, active: true, legal_name: name, first_names: a.first_names, last_name: a.last_name, dob: a.dob, gender: a.gender, address: a.address, postcode: a.postcode, ni_number: a.ni_number || null,
-    emergency_contact: { name: a.ec_name, phone: a.ec_phone, relationship: a.ec_relationship || '' }, bank_account_name: a.bank_account_name, sort_code: a.sort_code, account_number: a.account_number,
-    starter: tax.starter, starter_code: tax.starter_code, tax_code: tax.tax_code, p45_pay: tax.p45_pay, p45_tax: tax.p45_tax, p45_year: tax.p45_year, student_loan: loan.student_loan, postgrad_loan: loan.postgrad_loan,
-    job_title: t.job_title, pay_type: t.pay_type, annual_salary: t.pay_type === 'hourly' ? null : Number(t.annual_salary), hourly_rate: t.pay_type === 'hourly' ? Number(t.hourly_rate) : null, weekly_hours: Number(t.weekly_hours), hours_vary: !!t.hours_vary,
-    full_sick_days: Number(t.full_sick_days || 0), pay_from: t.start_date, employed_from: t.start_date, work_days: t.work_days, leave_entitlement_days: Number(t.holiday_days) };
+/** What was worked out from the answers, for payroll. Everything else is taken
+ *  from the signed form by the database, never from the screen. */
+export function taxDetails(o, today) {
+  const { tax, loan, letter } = readCase(o, today);
+  return tax ? { starter: tax.starter, starter_code: tax.starter_code, tax_code: tax.tax_code, p45_pay: tax.p45_pay, p45_tax: tax.p45_tax, p45_year: tax.p45_year, student_loan: loan.student_loan, postgrad_loan: loan.postgrad_loan, ni_letter: letter } : {};
 }
+/** A change someone asked for, every part of it in words. */
+export function changeWords(w) {
+  const e = w.emergency_contact;
+  return [('address' in w || 'postcode' in w) && `Address: ${[w.address, w.postcode].filter(Boolean).join(', ') || 'empty'}`, 'mobile' in w && `Mobile: ${w.mobile || 'empty'}`, e && `Emergency contact: ${[e.name, e.relationship, e.phone].filter(Boolean).join(', ') || 'empty'}`,
+    changesBank(w) && `New bank account: ${[w.bank_account_name, w.sort_code, w.account_number].filter(Boolean).join(', ')}. Ring them to check it was them before you say yes`].filter(Boolean).join('. ');
+}
+export const changesBank = (w) => ['bank_account_name', 'sort_code', 'account_number'].some(k => k in (w || {}));

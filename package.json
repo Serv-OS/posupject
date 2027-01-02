@@ -1,7 +1,7 @@
 {
   "name": "posupject",
   "private": true,
-  "version": "0.90.0",
+  "version": "0.90.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
     "@twilio/voice-sdk": "^2.18.3",
+    "dejavu-fonts-ttf": "^2.37.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^1.17.0",
