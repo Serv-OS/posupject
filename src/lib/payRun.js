@@ -1,6 +1,6 @@
 // Gathers one pay month: who is in it, which hours, days off and claims it
 // pays for, and what needs looking at first. The sums are in ukPay.js.
-import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI } from './ukPay.js';
+import { TAX_YEARS, NI_LETTERS, addDays, ageOn, averageWeekFrom, leaveDates, minimumWage, payslip, paydayFor, pensionDuty, readTaxCode, runTotals, sickSpells, taxPeriod, weekday, MON_FRI, niLetterFor } from './ukPay.js';
 
 const r2 = (n) => Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 const pad = (n) => String(n).padStart(2, '0');
@@ -31,6 +31,12 @@ export function periodFor(date, startDay, payday) {
   const end = startDay === 1 ? `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}` : `${y}-${pad(m)}-${pad(startDay - 1)}`;
   const pay = paydayFor(y, m, payday, bankHolidays(y));
   return { start, end, payday: pay, name: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }), ...taxPeriod(pay) };
+}
+/** The tax year of someone's first payday here. Their P45 and tax code go by this, not by the day they start. */
+export function firstPayYear(start, runs, startDay, payday) {
+  if (!start) return null;
+  const p = periodFor(start, startDay, payday), last = (runs || []).filter(r => r.status === 'approved').map(r => r.period_end).sort().pop();
+  return Math.max(Math.min(...Object.keys(TAX_YEARS).map(Number)), (last && last >= p.end ? periodFor(addDays(last, 1), startDay, payday) : p).year);
 }
 /** The month to work on: the open one, else the first one nobody has approved.
  *  A missed month is never skipped while someone was employed in it. */
@@ -88,6 +94,10 @@ export function personMonth(person, period, ctx) {
   if (!person.dob) stop.push('Add the date of birth. HMRC and the pension both need it.');
   if (!TAX_YEARS[period.year]) stop.push(`The ${period.year} to ${period.year + 1} tax figures are not loaded yet.`);
   if (stop.length) return { person, slip: null, items, stop, check };
+
+  const usual = niLetterFor(person.dob, period.payday);
+  if (['A', 'M', 'C'].includes(person.ni_letter) && person.ni_letter !== usual) check.push(`The National Insurance letter should be ${usual}, not ${person.ni_letter}: ${{ M: 'they are under 21 on payday', C: 'they have reached State Pension age', A: 'they are 21 or over, and under State Pension age' }[usual]}.`);
+  if (from < period.start && !slips.some(x => x.user_id === id) && (ctx.runs || []).some(r => r.status === 'approved' && r.period_end >= from)) check.push('They started in a month that is already approved. Add the missed pay for it here.');
 
   const mine = punches.filter(x => x.user_id === id && x.business_date >= from && x.business_date <= to);
   const due = mine.filter(x => x.status === 'approved' && !paid.has(`hours:${x.id}`));

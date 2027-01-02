@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
+import { changesBank } from '../../lib/starter.js';
 import { supabase } from '../../lib/supabase';
 import { PageTitle, Card, Segmented, SkeletonList, Avatar, hair } from '../crm/ui.jsx';
 import { dayKey } from '../../lib/taskGrouping.js';
@@ -67,7 +68,10 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
 
   const go = async (fn, text) => {
     setBusy(true); setErr(''); setNote(null);
-    try { await fn(); setNote(text); await load(); return true; } catch (e) { setErr(e.message); return false; } finally { setBusy(false); }
+    try { await fn(); setNote(text); await load(); return true; } catch (e) {
+      // Someone else got there first: show what it is now, then they can look again.
+      if (/changed since you opened it/.test(e.message)) { await load(); setErr('This changed since you opened it. The page now shows the latest. Look again, then press it.'); } else setErr(e.message);
+      return false; } finally { setBusy(false); }
   };
   const saveMonth = async (m) => {
     const p = v.now, id = must(await supabase.rpc('payroll_run_start', { p_tax_year: p.year, p_tax_month: p.month, p_start: p.start, p_end: p.end, p_payday: p.payday }));
@@ -109,7 +113,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   </>);
   const start = starting && <StartSheet d={d} edit={starting.id ? starting : null} onClose={() => setStarting(null)} onSaved={(t, bad) => { setStarting(null); if (bad) { setErr(t); setNote(null); } else { setErr(''); setNote(t); } load(); }} />;
   const one = tab === 'people' && d.cases.find(x => x.id === caseId);
-  if (one) return wrap(<><CasePage key={one.id + one.updated_at} o={one} d={d} busy={busy} err={err} clearErr={() => setErr('')} go={go} onBack={() => { setCaseId(null); setErr(''); }} onEdit={setStarting} onDone={() => setCaseId(null)} />{start}</>, true);
+  if (one) return wrap(<><CasePage key={`${one.id}${one.answers?.share_code || ''}${one.answers?.british}`} o={one} d={d} busy={busy} err={err} clearErr={() => setErr('')} go={go} onBack={() => { setCaseId(null); setErr(''); }} onEdit={setStarting} onDone={() => setCaseId(null)} />{start}</>, true);
   if (tab === 'people') return wrap(<><StarterList d={d} busy={busy} onNew={() => setStarting({})} onOpen={(id) => { setCaseId(id); setNote(null); }} onDecide={(c, ok) => (ok || confirm('Say no to this change?')) && go(async () => must(await supabase.rpc('detail_change_decide', { p_id: c.id, p_yes: ok })), ok ? 'The change is made.' : 'The change was not made.')} /><People d={d} onOpen={openPerson} onCase={setCaseId} />{sheets}{start}</>);
   if (tab === 'contracts') return wrap(<Contracts d={d} busy={busy} go={go} />);
   if (tab === 'setup') return wrap(<SetUp d={d} owner={profile.role === 'owner'} onSaved={(t) => { setNote(t); load(); }} onGo={onGo} />);
@@ -120,7 +124,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const months = [['now', v.now.name], ...v.done.map(r => [r.id, periodFor(r.period_end, d.startDay, d.employer.payday || 26).name])];
   const picker = v.done.length > 0 && <div className="w-full sm:w-[240px]"><SearchSelect className={field} value={shown?.id || 'now'} onChange={e => setPick(e.target.value)}>{months.map(([k, l]) => <option key={k} value={k}>{l}{k === 'now' ? ', not approved' : ''}</option>)}</SearchSelect></div>;
 
-  if (shown) return wrap(<><Approved run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
+  if (shown) return wrap(<><Approved onPeople={() => setTab('people')} run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
     onMatch={(s, t) => go(() => matchPay(s.id, t.id), `${v.nameOf(s.user_id)} is paid and matched.`)} onUnmatch={(s) => go(() => undoLine(s.bank_txn_id), 'The match is undone.')}
     onReopen={() => confirm('Open this month again? The payslips go back to draft and the books are undone.') && go(async () => { must(await supabase.rpc('payroll_run_reopen', { p_run: shown.id })); setPick('now'); }, 'The month is open again.')} />{sheets}</>);
 
@@ -129,7 +133,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
 
   const { rows, totals: t, stopped } = v.month, due = payBy(v.now), e = d.employer;
   const todo = rows.flatMap(r => [...r.stop.map(x => ({ r, x, stop: true })), ...r.check.map(x => ({ r, x }))]).sort((a, b) => !!b.stop - !!a.stop);
-  const waiting = d.cases.filter(x => x.status === 'submitted').length, starters = [waiting > 0 && [`${plural(waiting, 'new starter')} to check`, 'They are not in this month until you approve them.'], d.changes.length > 0 && [`${plural(d.changes.length, 'change')} to someone's details`, 'Say yes or no before you send the payments.']].filter(Boolean);
+  const waiting = d.cases.filter(x => x.status === 'submitted').length, slow = d.cases.filter(x => x.status === 'inProgress' && x.meta?.terms?.start_date <= v.now.end).length, starters = [slow > 0 && [`${plural(slow, 'new starter')} who should be in this month`, 'The form is not finished, so they will not be paid yet.'], waiting > 0 && [`${plural(waiting, 'new starter')} to check`, 'They are not in this month until you approve them.'], d.changes.length > 0 && [`${plural(d.changes.length, 'change')} to someone's details`, 'Say yes or no before you send the payments.']].filter(Boolean);
   const setup = [!e.paye_reference && ['ServOS is not set up with HMRC yet', 'Register before the first payday, then add the PAYE reference.'], !e.insurance_expires && ["No employers' liability insurance date", 'The law asks for it from the first day someone is employed.'],
     e.insurance_expires && e.insurance_expires < v.now.payday && ["The employers' liability insurance runs out before payday", at(e.insurance_expires)]].filter(Boolean);
   return wrap(<>
@@ -138,7 +142,7 @@ export default function PayrollPanel({ profile, onGo, onNavigate }) {
       <Totals t={t} due={due} />
       <section><H count={todo.length + setup.length + starters.length}>Check first</H><Card>
         {todo.length + setup.length + starters.length === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing to fix" sub="Hours, time off, claims and details all look right." />}
-        {todo.map(({ r, x, stop }, i) => <Line key={i} icon={stop ? AlertTriangle : Info} tone={stop ? 'warn' : undefined} title={v.nameOf(r.person.user_id)} sub={x}><Plain onClick={() => (/shift/.test(x) ? onGo('timesheets') : /time off|fit note/.test(x) ? onGo('timeoff') : /claim|taken off|hours/.test(x) ? setOpen(r.person.user_id) : openPerson(r.person.user_id))}>{stop ? 'Fix it' : 'Look'}</Plain></Line>)}
+        {todo.map(({ r, x, stop }, i) => <Line key={i} icon={stop ? AlertTriangle : Info} tone={stop ? 'warn' : undefined} title={v.nameOf(r.person.user_id)} sub={x}><Plain onClick={() => (/shift/.test(x) ? onGo('timesheets') : /time off|fit note/.test(x) ? onGo('timeoff') : /claim|taken off|hours|missed pay/.test(x) ? setOpen(r.person.user_id) : openPerson(r.person.user_id))}>{stop ? 'Fix it' : 'Look'}</Plain></Line>)}
         {starters.map(([a, b]) => <Line key={a} icon={Info} title={a} sub={b}><Plain onClick={() => setTab('people')}>Open</Plain></Line>)}
         {setup.map(([a, b]) => <Line key={a} icon={Info} title={a} sub={b}><Plain onClick={() => setTab('setup')}>Set up</Plain></Line>)}
       </Card></section>
@@ -162,7 +166,7 @@ function PersonRow({ id, name, s, onClick }) {
     <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper">{name}</span><span className="block text-[14px] text-muted">{s ? about(s) || `${gbp(s.gross)} before tax` : 'Cannot be worked out yet'}</span></span>
     {s && <span className="text-right"><span className="block text-[16px] font-semibold text-paper tabular-nums">{gbp(s.toPay)}</span><span className="block text-[13px] text-muted tabular-nums">{gbp(s.gross)} before tax</span></span>}</button>;
 }
-function Approved({ run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
+function Approved({ onPeople, run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
   const list = d.slips.filter(s => s.run_id === run.id), p = periodFor(run.period_end, d.startDay, d.employer.payday || 26), sum = (k) => Math.round(list.reduce((n, s) => n + Number(s[k] || 0), 0) * 100) / 100;
   const t = { people: list.length, toPay: sum('to_pay'), expenses: sum('expenses'), allowance: Number(run.allowance), pension: sum('pension_employee') + sum('pension_employer'),
     hmrc: sum('tax') + sum('employee_ni') + sum('loans') + sum('employer_ni') - Number(run.allowance), cost: sum('gross') + sum('employer_ni') - Number(run.allowance) + sum('pension_employer') };
@@ -173,11 +177,11 @@ function Approved({ run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUn
     <section><H count={toSend.length}>Payslips</H><Card><Line icon={toSend.length ? Info : CheckCircle2} tone={toSend.length ? undefined : 'ok'} title={toSend.length ? 'Send the payslips' : 'Everyone has been sent their payslip'}
       sub={toSend.length ? `Each person gets an email with a button to open their own. ${toSend.length < list.length ? `Still to send: ${toSend.map(s => v.nameOf(s.user_id)).join(', ')}.` : 'The email has no pay in it.'}` : `Last sent ${at(list.map(s => s.sent_at).sort().pop())}.`}>{toSend.length > 0 && <Go disabled={busy} onClick={() => onSend(toSend.map(s => s.user_id))}>{busy ? 'Sending' : `Send ${plural(toSend.length, 'payslip')}`}</Go>}</Line></Card></section>
     <section><H count={left.length}>Payments to send</H><Card>{list.map(s => {
-      const who = d.people.find(x => x.user_id === s.user_id), hits = bank ? payLines(s, d.lines, run.payday) : [], name = v.nameOf(s.user_id);
+      const who = d.people.find(x => x.user_id === s.user_id), hits = bank ? payLines(s, d.lines, run.payday) : [], asked = !s.paid_at && !hits.length && d.changes.some(x => x.user_id === s.user_id && changesBank(x.what)), name = v.nameOf(s.user_id);
       const sort = String(who?.sort_code || '').replace(/(\d\d)(?=\d)/g, '$1 ');
-      return <Line key={s.id} icon={s.paid_at ? CheckCircle2 : Info} tone={s.paid_at ? 'ok' : undefined} title={name} amount={gbp(s.to_pay)}
-        sub={s.paid_at ? `Paid ${at(s.paid_at)}, matched to the bank` : hits.length ? `${gbp(s.to_pay)} left the bank on ${at(hits[0].booking_date)}${hits[0].payee ? `, to ${hits[0].payee}` : ''}. Is that it?` : who?.sort_code ? `Sort code ${sort}, account ${who.account_number}` : 'No bank details yet'}>
-        {!s.paid_at && hits.length > 0 && <Go disabled={busy} onClick={() => onMatch(s, hits[0])}>Yes, that is it</Go>}{s.paid_at && s.bank_txn_id && bank && <Plain disabled={busy} onClick={() => onUnmatch(s)}>Undo</Plain>}<Plain onClick={() => onSlip(s)}>Payslip</Plain></Line>; })}</Card>
+      return <Line key={s.id} icon={s.paid_at ? CheckCircle2 : asked ? AlertTriangle : Info} tone={s.paid_at ? 'ok' : asked ? 'warn' : undefined} title={name} amount={gbp(s.to_pay)}
+        sub={s.paid_at ? `Paid ${at(s.paid_at)}, matched to the bank` : asked ? 'They asked for a new bank account. Say yes or no to it before you send this.' : hits.length ? `${gbp(s.to_pay)} left the bank on ${at(hits[0].booking_date)}${hits[0].payee ? `, to ${hits[0].payee}` : ''}. Is that it?` : who?.sort_code ? `Sort code ${sort}, account ${who.account_number}` : 'No bank details yet'}>
+        {asked && <Plain onClick={onPeople}>Look at it</Plain>}{!s.paid_at && hits.length > 0 && <Go disabled={busy} onClick={() => onMatch(s, hits[0])}>Yes, that is it</Go>}{s.paid_at && s.bank_txn_id && bank && <Plain disabled={busy} onClick={() => onUnmatch(s)}>Undo</Plain>}<Plain onClick={() => onSlip(s)}>Payslip</Plain></Line>; })}</Card>
       <p className="text-[14px] text-muted mt-3">{bank ? 'Send each payment from the ServOS bank. When it shows in the bank feed you can match it here or on Money home.' : 'Send each payment from the ServOS bank. Someone with the bank feed can match them.'}</p></section>
     {left.length === list.length && <Plain disabled={busy} onClick={onReopen}>Open this month again</Plain>}</>;
 }

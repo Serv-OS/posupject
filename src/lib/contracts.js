@@ -126,12 +126,25 @@ export async function readFile(file) {
 /** A heading is a short line that is numbered, or all capitals. */
 export const isHeading = (l) => /^\d{1,2}\.\s\S/.test(l) && l.length < 60 || (/[A-Z]/.test(l) && l === l.toUpperCase() && l.length < 70);
 
+// The built in PDF letters only cover Western Europe. A name like Łukasz needs a
+// font of our own, which is big, so it is only fetched when it is needed.
+const PLAIN = /^[\x00-\xFF\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178]*$/;
+export const needsFont = (s) => !PLAIN.test(String(s || '').normalize('NFC'));
+async function ourFont(bold) {
+  const { default: url } = bold ? await import('dejavu-fonts-ttf/ttf/DejaVuSans-Bold.ttf?url') : await import('dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url'), r = await fetch(url);
+  if (!r.ok) throw new Error('The contract could not be made. Check your signal and try again.');
+  const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return s;
+}
+
 /** The signed copy: the exact words, then who signed and when. */
-export async function contractPdf({ text, signature, title = 'Contract' }) {
+export async function contractPdf({ text: words, signature: sig, title = 'Contract' }, font = ourFont) {
+  const text = String(words || '').normalize('NFC'), signature = sig && { ...sig, name: String(sig.name).normalize('NFC') };
   const { jsPDF } = await import('jspdf'), doc = new jsPDF({ unit: 'pt', format: 'a4' }), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  let face = 'helvetica';
+  if (needsFont(text + (signature?.name || ''))) { const both = await Promise.all([font(false), font(true)]); both.forEach((f, i) => { doc.addFileToVFS(`own${i}.ttf`, f); doc.addFont(`own${i}.ttf`, 'own', i ? 'bold' : 'normal'); }); face = 'own'; }
   let y = 60; const room = (n) => { if (y + n > H - 60) { doc.addPage(); y = 60; } };
-  const put = (line, bold, size = 10.5) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size); for (const part of doc.splitTextToSize(line, W - 110)) { room(15); doc.text(part, 55, y); y += 15; } };
-  for (const l of String(text || '').split('\n')) { if (!l.trim()) { y += 8; continue; } if (isHeading(l)) { room(48); y += 2; } put(l, isHeading(l)); }
+  const put = (line, bold, size = 10.5) => { doc.setFont(face, bold ? 'bold' : 'normal'); doc.setFontSize(size); for (const part of doc.splitTextToSize(line, W - 110)) { room(15); doc.text(part, 55, y); y += 15; } };
+  for (const l of text.split('\n')) { if (!l.trim()) { y += 8; continue; } if (isHeading(l)) { room(48); y += 2; } put(l, isHeading(l)); }
   if (signature) { room(80); y += 18; doc.setDrawColor(200); doc.line(55, y - 8, W - 55, y - 8); y += 10; put(`Signed by ${signature.name}`, true, 12);
     put(`Typed and confirmed while logged in, on ${new Date(signature.signedAt).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/London' })} UK time.`); }
   const n = doc.getNumberOfPages(); for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(120); doc.text(`${title}, page ${i} of ${n}`, 55, H - 32); }
