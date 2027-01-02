@@ -55,7 +55,7 @@ export default function NotificationBell({ profile, onNavigate }) {
       await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.id);
     }
     setOpen(false);
-    if (n.entity_type && n.link_id) onNavigate?.(n.entity_type, n.link_id);
+    if (n.entity_type && (n.link_id || ['my_pay', 'payroll'].includes(n.entity_type))) onNavigate?.(n.entity_type, n.link_id);
     load();
   };
 

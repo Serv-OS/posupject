@@ -5,6 +5,7 @@ import { supabase } from '../../lib/supabase';
 import { fmtMoney } from '../../lib/money.js';
 import { downloadPayslip } from '../../lib/payslipPdf.js';
 import SlipView from './SlipView.jsx';
+import MyDetails from './MyDetails.jsx';
 
 /* My pay: a person's own payslips, once the month is approved. The database
  * only ever returns their own. */
@@ -18,7 +19,7 @@ export default function MyPay({ profile }) {
     supabase.rpc('payroll_dates').then(({ data }) => setDates(data?.[0] || null));
   }, [profile.id]);
   const nth = (n) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
-  return (
+  return (<div className="space-y-5"><MyDetails profile={profile} />
     <div className="glass-card rounded-2xl overflow-hidden">
       <div className="px-5 py-4 border-b border-bdr">
         <div className="text-base font-bold text-paper">My pay</div>
@@ -34,6 +35,6 @@ export default function MyPay({ profile }) {
               <button onClick={() => downloadPayslip(r.detail)} aria-label={`Download ${r.detail?.print?.month} payslip`} className="min-h-[42px] px-3 rounded-[10px] border border-bdr text-[14px] font-semibold text-paper hover:bg-card flex items-center gap-1.5"><Download size={16} /> PDF</button>
             </div>))}
       {open && createPortal(<SlipView name="Your payslip" s={open} mine onClose={() => setOpen(null)} />, document.body)}
-    </div>
+    </div></div>
   );
 }

@@ -237,6 +237,7 @@ export default function Shell({ session }) {
     else if (type === 'bill') { setView('bill_detail'); setDetailId(id); }
     else if (type === 'expense') { setView('expense_detail'); setDetailId(id); }
     else if (type === 'account') { setView('account'); }
+    else if (type === 'my_pay' || type === 'payroll') { setView(type); setDetailId(null); }
     else if (type === 'inbox') { setView('inbox'); }
     else if (type === 'calendar') { setView('calendar'); }
     else if (type === 'booking') { setView('bookings'); }
