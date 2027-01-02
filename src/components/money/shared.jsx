@@ -12,7 +12,7 @@ export const CompanyPick = ({ value, onChange }) => <Segmented value={value} opt
 
 export function MoneyModal({ title, sub, onClose, children }) {
   return (
-    <div className="fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+    <div className="!m-0 fixed inset-0 bg-black/40 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
       <div role="dialog" aria-label={title} className="w-full sm:max-w-lg max-h-[88vh] flex flex-col rounded-t-[20px] sm:rounded-[20px] border"
         style={{ background: 'var(--surface-solid)', borderColor: 'var(--bdr)', boxShadow: 'var(--shadow-card)' }} onClick={e => e.stopPropagation()}>
         <div className="px-5 pt-5 pb-3 flex items-start gap-3">

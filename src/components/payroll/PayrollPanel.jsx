@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, Download, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Plus } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { PageTitle, Card, Segmented, SkeletonList, Avatar, hair } from '../crm/ui.jsx';
 import { dayKey } from '../../lib/taskGrouping.js';
 import { matchPay, undoLine } from '../../lib/bankActions.js';
 import { buildMonth, currentPeriod, periodFor, slipRow, emptyRow, payBy, payLines, plural } from '../../lib/payRun.js';
-import { downloadPayslip, takenOff, gbp } from '../../lib/payslipPdf.js';
+import { gbp } from '../../lib/payslipPdf.js';
 import { canSeeBank } from '../finance/BankFeedPanel.jsx';
 import { H, Tile, Banner } from '../money/MoneyHome.jsx';
 import { Line, Go, Plain, MoneyModal } from '../money/shared.jsx';
 import PersonSheet, { F, field } from './PersonSheet.jsx';
+import PayDetail from './PayDetail.jsx';
+import SlipView, { Sums } from './SlipView.jsx';
 import SearchSelect from '../SearchSelect.jsx';
 
 const at = (d, o = { day: 'numeric', month: 'long' }) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', o) : '');
@@ -27,7 +29,7 @@ async function loadAll(bank) {
     supabase.rpc('payroll_slips_list', { p_why: 'pay run' }).then(must), supabase.from('profiles').select('*').order('display_name').then(must),
     every(() => supabase.from('shift_punches').select('id, user_id, business_date, worked_minutes, status').gte('business_date', dayKey(ago)).order('id')),
     every(() => supabase.from('time_off').select('*').order('id')),
-    every(() => supabase.from('expenses').select('id, submitter_id, reimburse_to_user_id, status, paid_by, currency, total').in('status', ['approved', 'submitted']).order('id')),
+    every(() => supabase.from('expenses').select('id, submitter_id, reimburse_to_user_id, status, paid_by, currency, total, tax_amount, expense_date, description, expense_number').in('status', ['approved', 'submitted']).order('id')),
     every(() => supabase.from('payroll_items').select('kind, ref').order('kind').order('ref')),
     supabase.from('support_settings').select('pay_period_start_day').eq('id', 1).maybeSingle().then(x => x.data),
     bank ? supabase.from('bank_transactions').select('id, booking_date, amount, currency, payee, description, reconciled').eq('reconciled', false).lt('amount', 0).limit(1000).then(must) : [],
@@ -36,18 +38,18 @@ async function loadAll(bank) {
 }
 const work = (d, period, today, typed) => {
   const byRun = new Map(d.runs.map(r => [r.id, r])), run = d.runs.find(r => r.tax_year === period.year && r.tax_month === period.month && r.status === 'draft');
-  const extras = typed || Object.fromEntries(d.slips.filter(s => s.run_id === run?.id).map(s => [s.user_id, s.extras || []]));
+  const draft = d.slips.filter(s => s.run_id === run?.id), extras = typed?.extras || Object.fromEntries(draft.map(s => [s.user_id, s.extras || []])), adjust = typed?.adjust || Object.fromEntries(draft.map(s => [s.user_id, s.detail?.adjust || {}]));
   const slips = d.slips.filter(s => byRun.get(s.run_id)?.status === 'approved').map(s => ({ ...s, payday: byRun.get(s.run_id).payday, tax_year: byRun.get(s.run_id).tax_year }));
-  return { run, extras, ...buildMonth(period, d.people, { ...d, slips, extras, today, claiming: d.employer.claim_allowance !== false }) };
+  return { run, extras, adjust, ...buildMonth(period, d.people, { ...d, slips, extras, adjust, today, claiming: d.employer.claim_allowance !== false }) };
 };
 const fingerprint = (m) => JSON.stringify(m.rows.map(r => [r.person.user_id, r.slip?.toPay, r.slip?.employerNi, r.stop.length]));
 
 /* Payroll (Peter, 1 Jan 2027): one month at a time. What needs fixing, what
  * everyone gets, approve, then match the payments when they leave the bank. */
-export default function PayrollPanel({ profile, onGo }) {
+export default function PayrollPanel({ profile, onGo, onNavigate }) {
   const bank = canSeeBank(profile), today = dayKey(new Date());
   const [tab, setTab] = useState('run'), [d, setD] = useState(null), [err, setErr] = useState(''), [note, setNote] = useState(null);
-  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false);
+  const [pick, setPick] = useState(null), [busy, setBusy] = useState(false), [slip, setSlip] = useState(null), [open, setOpen] = useState(null), [person, setPerson] = useState(null), [asking, setAsking] = useState(false);
 
   const load = useCallback(async () => {
     try { const x = await loadAll(bank); setD(x); return x; } catch (e) { setErr(`Payroll could not be loaded. ${e.message}`); setD(v => v || { failed: true }); return null; }
@@ -61,27 +63,34 @@ export default function PayrollPanel({ profile, onGo }) {
   }, [d, today]);
 
   const go = async (fn, text) => {
-    setBusy(true); setErr('');
+    setBusy(true); setErr(''); setNote(null);
     try { await fn(); setNote(text); await load(); return true; } catch (e) { setErr(e.message); return false; } finally { setBusy(false); }
   };
-  const saveMonth = async (m, extras) => {
+  const saveMonth = async (m) => {
     const p = v.now, id = must(await supabase.rpc('payroll_run_start', { p_tax_year: p.year, p_tax_month: p.month, p_start: p.start, p_end: p.end, p_payday: p.payday }));
-    const rows = m.rows.map(r => { const x = extras[r.person.user_id] || []; return r.slip ? slipRow(r, x) : x.length ? emptyRow(r.person.user_id, x) : null; }).filter(Boolean);
+    const rows = m.rows.map(r => { const x = m.extras[r.person.user_id] || [], a = m.adjust[r.person.user_id] || {}; return r.slip ? slipRow(r, x) : x.length || Object.keys(a).length ? emptyRow(r.person.user_id, x, a) : null; }).filter(Boolean);
     must(await supabase.rpc('payroll_slips_save', { p_run: id, p_slips: rows, p_allowance: m.totals.allowance }));
     return id;
   };
-  const setExtras = (userId, list) => go(async () => {
-    const extras = { ...v.month.extras, [userId]: list }, m = work(d, v.now, today, extras), stop = m.rows.find(r => r.person.user_id === userId)?.stop;
-    if (stop?.length) throw new Error(stop[0]);
-    await saveMonth(m, extras);
-  }, 'Saved.');
+  // A change that would break the payslip is refused. A problem that was there already is not in the way.
+  const setMonth = (userId, x, text) => go(async () => {
+    const was = v.month.rows.find(r => r.person.user_id === userId)?.stop || [], m = work(d, v.now, today, { extras: { ...v.month.extras, [userId]: x.extras }, adjust: { ...v.month.adjust, [userId]: x.adjust } });
+    const stop = m.rows.find(r => r.person.user_id === userId)?.stop.find(t => !was.includes(t));
+    if (stop) throw new Error(stop);
+    await saveMonth(m);
+  }, text);
+  const send = (run, ids) => go(async () => {
+    const { data, error } = await supabase.functions.invoke('payslip-send', { body: { run_id: run.id, user_ids: ids } });
+    if (error) { const said = await error.context?.json?.().catch(() => null); throw new Error(said?.error || 'The payslips could not be sent. Try again.'); }
+    if (data?.failed?.length) { await load(); throw new Error(`Not sent: ${data.failed.join('. ')}.`); }
+  }, ids?.length === 1 ? 'The payslip is sent.' : 'The payslips are sent.');
   const approve = () => go(async () => {
     const fresh = await loadAll(bank), m = work(fresh, v.now, today);
     if (fingerprint(m) !== fingerprint(v.month)) { setD(fresh); setAsking(false); throw new Error('Something changed since you opened this page, so the amounts are different. Check them and approve again.'); }
-    const id = await saveMonth(m, m.extras);
+    const id = await saveMonth(m);
     must(await supabase.rpc('payroll_run_approve', { p_run: id }));
     setAsking(false); setPick(id);
-  }, `${v.now.name} is approved. Everyone can see their payslip.`);
+  }, `${v.now.name} is approved. Now send the payslips.`);
 
   const head = (
     <div className="flex items-center justify-between gap-4 flex-wrap"><PageTitle size={30}>Payroll</PageTitle>
@@ -93,7 +102,7 @@ export default function PayrollPanel({ profile, onGo }) {
   const openPerson = (id) => setPerson({ profile: d.profiles.find(p => p.id === id), person: d.people.find(p => p.user_id === id) });
   const sheets = (<>
     {person && <PersonSheet {...person} onClose={() => setPerson(null)} onSaved={(t) => { setPerson(null); setNote(t); load(); }} />}
-    {slip && <SlipView {...slip} busy={busy} extras={v.month.extras[slip.userId] || []} live={slip.live ? v.month.rows.find(r => r.person.user_id === slip.userId)?.slip : null} onExtras={(l) => setExtras(slip.userId, l)} onPerson={() => { setSlip(null); openPerson(slip.userId); }} onClose={() => setSlip(null)} />}
+    {slip && <SlipView name={slip.name} s={slip.saved} onClose={() => setSlip(null)}><Plain disabled={busy} onClick={async () => { if (await send(slip.run, [slip.userId])) setSlip(null); }}>{slip.sent ? 'Send it again' : 'Send it to them'}</Plain></SlipView>}
   </>);
   if (tab === 'people') return wrap(<><People d={d} onOpen={openPerson} />{sheets}</>);
   if (tab === 'setup') return wrap(<SetUp d={d} owner={profile.role === 'owner'} onSaved={(t) => { setNote(t); load(); }} onGo={onGo} />);
@@ -104,9 +113,12 @@ export default function PayrollPanel({ profile, onGo }) {
   const months = [['now', v.now.name], ...v.done.map(r => [r.id, periodFor(r.period_end, d.startDay, d.employer.payday || 26).name])];
   const picker = v.done.length > 0 && <div className="w-full sm:w-[240px]"><SearchSelect className={field} value={shown?.id || 'now'} onChange={e => setPick(e.target.value)}>{months.map(([k, l]) => <option key={k} value={k}>{l}{k === 'now' ? ', not approved' : ''}</option>)}</SearchSelect></div>;
 
-  if (shown) return wrap(<><Approved run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail })}
+  if (shown) return wrap(<><Approved run={shown} d={d} v={v} bank={bank} busy={busy} picker={picker} onSlip={(s) => setSlip({ userId: s.user_id, name: v.nameOf(s.user_id), saved: s.detail, run: shown, sent: s.sent_at })} onSend={(ids) => send(shown, ids)}
     onMatch={(s, t) => go(() => matchPay(s.id, t.id), `${v.nameOf(s.user_id)} is paid and matched.`)} onUnmatch={(s) => go(() => undoLine(s.bank_txn_id), 'The match is undone.')}
     onReopen={() => confirm('Open this month again? The payslips go back to draft and the books are undone.') && go(async () => { must(await supabase.rpc('payroll_run_reopen', { p_run: shown.id })); setPick('now'); }, 'The month is open again.')} />{sheets}</>);
+
+  const on = open && v.month.rows.find(r => r.person.user_id === open);
+  if (on) return wrap(<><PayDetail key={open} name={v.nameOf(open)} row={on} period={v.now} d={d} me={profile} extras={v.month.extras[open] || []} adjust={v.month.adjust[open] || {}} busy={busy} err={err} clearErr={() => setErr('')} go={go} onMonth={(x, text) => setMonth(open, x, text)} onBack={() => { setOpen(null); setErr(''); setNote(null); }} onPerson={() => openPerson(open)} onGo={onGo} onOpenClaim={(id) => onNavigate?.('expense', id)} />{sheets}</>);
 
   const { rows, totals: t, stopped } = v.month, due = payBy(v.now), e = d.employer;
   const todo = rows.flatMap(r => [...r.stop.map(x => ({ r, x, stop: true })), ...r.check.map(x => ({ r, x }))]).sort((a, b) => !!b.stop - !!a.stop);
@@ -118,10 +130,10 @@ export default function PayrollPanel({ profile, onGo }) {
       <Totals t={t} due={due} />
       <section><H count={todo.length + setup.length}>Check first</H><Card>
         {todo.length + setup.length === 0 && <Line icon={CheckCircle2} tone="ok" title="Nothing to fix" sub="Hours, time off, claims and details all look right." />}
-        {todo.map(({ r, x, stop }, i) => <Line key={i} icon={stop ? AlertTriangle : Info} tone={stop ? 'warn' : undefined} title={v.nameOf(r.person.user_id)} sub={x}><Plain onClick={() => (/shift/.test(x) ? onGo('timesheets') : /time off|fit note/.test(x) ? onGo('timeoff') : /claim/.test(x) ? onGo('expenses') : openPerson(r.person.user_id))}>{stop ? 'Fix it' : 'Look'}</Plain></Line>)}
+        {todo.map(({ r, x, stop }, i) => <Line key={i} icon={stop ? AlertTriangle : Info} tone={stop ? 'warn' : undefined} title={v.nameOf(r.person.user_id)} sub={x}><Plain onClick={() => (/shift/.test(x) ? onGo('timesheets') : /time off|fit note/.test(x) ? onGo('timeoff') : /claim|taken off|hours/.test(x) ? setOpen(r.person.user_id) : openPerson(r.person.user_id))}>{stop ? 'Fix it' : 'Look'}</Plain></Line>)}
         {setup.map(([a, b]) => <Line key={a} icon={Info} title={a} sub={b}><Plain onClick={() => setTab('setup')}>Set up</Plain></Line>)}
       </Card></section>
-      <section><H>What everyone gets</H><Card>{rows.map(r => <PersonRow key={r.person.user_id} id={r.person.user_id} name={v.nameOf(r.person.user_id)} s={r.slip} onClick={() => (r.slip ? setSlip({ userId: r.person.user_id, name: v.nameOf(r.person.user_id), live: true }) : openPerson(r.person.user_id))} />)}</Card></section>
+      <section><H>What everyone gets</H><p className="text-[14px] text-muted -mt-1 mb-3">Open someone to change their pay, expenses, deductions or days off.</p><Card>{rows.map(r => <PersonRow key={r.person.user_id} id={r.person.user_id} name={v.nameOf(r.person.user_id)} s={r.slip} onClick={() => setOpen(r.person.user_id)} />)}</Card></section>
       <div className="flex items-center gap-3 flex-wrap"><Go disabled={stopped || busy} onClick={() => setAsking(true)}>Approve {v.now.name}</Go><span className="text-[14px] text-muted">{stopped ? 'Fix the points marked with a warning first.' : 'Nothing is paid until you send the money from the bank.'}</span></div>
     </>}
     {asking && <MoneyModal title={`Approve ${v.now.name}?`} sub={`${plural(t.people, 'person', 'people')}, paid on ${at(v.now.payday)}`} onClose={() => setAsking(false)}>
@@ -141,38 +153,16 @@ function PersonRow({ id, name, s, onClick }) {
     <span className="flex-1 min-w-0"><span className="block text-[16px] font-semibold text-paper">{name}</span><span className="block text-[14px] text-muted">{s ? about(s) || `${gbp(s.gross)} before tax` : 'Cannot be worked out yet'}</span></span>
     {s && <span className="text-right"><span className="block text-[16px] font-semibold text-paper tabular-nums">{gbp(s.toPay)}</span><span className="block text-[13px] text-muted tabular-nums">{gbp(s.gross)} before tax</span></span>}</button>;
 }
-function Sums({ rows, total }) {
-  return <div className="rounded-[14px] border overflow-hidden" style={{ borderColor: 'var(--bdr)' }}>{rows.map(([l, a, n], i) => <div key={i} className="px-4 py-2.5 flex items-baseline gap-3 border-b text-[15px] text-paper" style={hair}><span className="flex-1">{l}{n && <span className="block text-[13px] text-muted">{n}</span>}</span><span className="tabular-nums">{gbp(a)}</span></div>)}
-    <div className="px-4 py-3 flex gap-3 text-[16px] font-bold text-paper" style={{ background: 'var(--ink-soft)' }}><span className="flex-1">{total[0]}</span><span className="tabular-nums">{gbp(total[1])}</span></div></div>;
-}
-
-function SlipView({ name, live, saved, extras, busy, onExtras, onPerson, onClose }) {
-  const s = live || saved, [x, setX] = useState(null);
-  if (!s) return null;
-  const add = async () => { const n = Number(x.amount); if (!n || !x.label.trim()) return; await onExtras([...extras, { label: x.label.trim(), amount: x.kind === 'off' ? -Math.abs(n) : Math.abs(n), taxed: x.kind === 'pay' }]); setX(null); };
-  return (
-    <MoneyModal title={name} sub={`Payslip, ${s.print?.month}`} onClose={onClose}>
-      <div className="space-y-4">
-        <Sums rows={s.lines.map(l => [l.label, l.amount, l.note])} total={['Pay before tax', s.gross]} />
-        <Sums rows={[...takenOff(s).map(([l, a]) => [l, -a]), ...s.after.map(a => [a.label, a.amount]), ...(s.expenses ? [['Expenses paid back, no tax', s.expenses]] : [])]} total={['Paid to them', s.toPay]} />
-        <div className="text-[14px] text-muted">Tax code {s.taxCode}. We also pay {gbp(s.employerNi)} National Insurance{s.pensionEmployer ? ` and ${gbp(s.pensionEmployer)} into the pension` : ''}.</div>
-        {live && <div>{extras.map((e, i) => <div key={i} className="flex items-center gap-2 py-1.5 text-[15px] text-paper"><span className="flex-1">{e.label}, {gbp(e.amount)}</span><button disabled={busy} onClick={() => onExtras(extras.filter((_, k) => k !== i))} aria-label={`Remove ${e.label}`} className="p-2 text-muted hover:text-paper"><Trash2 size={17} /></button></div>)}
-          {x ? <div className="grid grid-cols-2 gap-3 mt-2"><F label="What is it?" wide><SearchSelect className={field} value={x.kind} onChange={e => setX({ ...x, kind: e.target.value })}><option value="pay">Extra pay, taxed (a bonus)</option><option value="on">Add after tax</option><option value="off">Take off after tax (a staff loan)</option></SearchSelect></F>
-            <F label="Name on the payslip"><input className={field} value={x.label} onChange={e => setX({ ...x, label: e.target.value })} /></F><F label="Amount, £"><input className={field} inputMode="decimal" value={x.amount} onChange={e => setX({ ...x, amount: e.target.value })} /></F>
-            <div className="col-span-2 flex gap-2"><Go disabled={busy || !x.label.trim() || !Number(x.amount)} onClick={add}>Add it</Go><Plain onClick={() => setX(null)}>Cancel</Plain></div></div>
-            : <button onClick={() => setX({ kind: 'pay', label: '', amount: '' })} className="text-[15px] font-semibold text-paper flex items-center gap-1.5 py-2"><Plus size={17} /> Add a bonus or take something off</button>}</div>}
-        <div className="flex gap-2 flex-wrap">{live ? <Plain onClick={onPerson}>Pay details</Plain> : <Go onClick={() => downloadPayslip(s)}><span className="flex items-center gap-1.5"><Download size={16} /> Download PDF</span></Go>}</div>
-      </div></MoneyModal>);
-}
-
-function Approved({ run, d, v, bank, busy, picker, onSlip, onMatch, onUnmatch, onReopen }) {
+function Approved({ run, d, v, bank, busy, picker, onSlip, onSend, onMatch, onUnmatch, onReopen }) {
   const list = d.slips.filter(s => s.run_id === run.id), p = periodFor(run.period_end, d.startDay, d.employer.payday || 26), sum = (k) => Math.round(list.reduce((n, s) => n + Number(s[k] || 0), 0) * 100) / 100;
   const t = { people: list.length, toPay: sum('to_pay'), expenses: sum('expenses'), allowance: Number(run.allowance), pension: sum('pension_employee') + sum('pension_employer'),
     hmrc: sum('tax') + sum('employee_ni') + sum('loans') + sum('employer_ni') - Number(run.allowance), cost: sum('gross') + sum('employer_ni') - Number(run.allowance) + sum('pension_employer') };
-  const left = list.filter(s => !s.paid_at && Number(s.to_pay) > 0);
+  const left = list.filter(s => !s.paid_at && Number(s.to_pay) > 0), toSend = list.filter(s => !s.sent_at);
   return <>
     <div className="flex items-end justify-between gap-4 flex-wrap"><div><h2 className="text-[24px] font-bold text-paper">{p.name}</h2><div className="text-[15px] text-muted">Approved by {d.profiles.find(x => x.id === run.approved_by)?.display_name || 'someone'} on {at(run.approved_at)}. {left.length ? `Send the payments on ${at(run.payday, withDay)}.` : 'Everyone is paid.'}</div></div>{picker}</div>
     <Totals t={t} due={payBy({ ...p, payday: run.payday })} />
+    <section><H count={toSend.length}>Payslips</H><Card><Line icon={toSend.length ? Info : CheckCircle2} tone={toSend.length ? undefined : 'ok'} title={toSend.length ? 'Send the payslips' : 'Everyone has been sent their payslip'}
+      sub={toSend.length ? `Each person gets an email with a button to open their own. ${toSend.length < list.length ? `Still to send: ${toSend.map(s => v.nameOf(s.user_id)).join(', ')}.` : 'The email has no pay in it.'}` : `Last sent ${at(list.map(s => s.sent_at).sort().pop())}.`}>{toSend.length > 0 && <Go disabled={busy} onClick={() => onSend(toSend.map(s => s.user_id))}>{busy ? 'Sending' : `Send ${plural(toSend.length, 'payslip')}`}</Go>}</Line></Card></section>
     <section><H count={left.length}>Payments to send</H><Card>{list.map(s => {
       const who = d.people.find(x => x.user_id === s.user_id), hits = bank ? payLines(s, d.lines, run.payday) : [], name = v.nameOf(s.user_id);
       const sort = String(who?.sort_code || '').replace(/(\d\d)(?=\d)/g, '$1 ');

@@ -80,7 +80,7 @@ export default function MoneyPreview({ profile }) {
   useEffect(() => { window.__go = setView; }, []);
   const nav = () => {};
   const tabs = (x) => <MoneyTabs view={view} onGo={setView} allow={(n) => needOk(profile, n)}>{x}</MoneyTabs>;
-  const S = { payroll: () => <PayrollPanel profile={profile} onGo={setView} />, mypay: () => <div className="p-6 max-w-[720px]"><MyPay profile={profile} /></div>, timeoff: () => <TimeOffView profile={profile} />, money_home: () => <MoneyHome profile={profile} onNavigate={nav} onGo={setView} />, posup_account: () => <PosupAccount onNavigate={nav} />, bank_feed: () => <BankFeedPanel profile={profile} onNavigate={nav} />,
+  const S = { payroll: () => <PayrollPanel profile={profile} onGo={setView} onNavigate={(k) => setView(k)} />, mypay: () => <div className="p-6 max-w-[720px]"><MyPay profile={{ ...profile, id: 'u-james' }} /></div>, timeoff: () => <TimeOffView profile={profile} />, money_home: () => <MoneyHome profile={profile} onNavigate={nav} onGo={setView} />, posup_account: () => <PosupAccount onNavigate={nav} />, bank_feed: () => <BankFeedPanel profile={profile} onNavigate={nav} />,
     bills: () => tabs(<BillsPanel profile={profile} onNavigate={nav} />), what_i_owe: () => tabs(<WhatIOwePanel profile={profile} onNavigate={nav} />), expenses: () => tabs(<ExpensesPanel profile={profile} onNavigate={nav} />), ledger: () => tabs(<LedgerPanel profile={profile} onNavigate={nav} />),
     finance_vat: () => tabs(<VatReturnPanel profile={profile} />), finance_reports: () => tabs(<div />), finance_categories: () => tabs(<CategoriesPanel profile={profile} />), finance_rates: () => tabs(<RatesPanel profile={profile} />) };
   return (

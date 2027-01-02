@@ -30,6 +30,7 @@ import LedgerPanel from './finance/LedgerPanel.jsx';
 import MoneyHome from './money/MoneyHome.jsx';
 import PosupAccount from './money/PosupAccount.jsx';
 import PayrollPanel from './payroll/PayrollPanel.jsx';
+import MyPay from './payroll/MyPay.jsx';
 import MoneyTabs from './money/MoneyTabs.jsx';
 import CategoriesPanel from './finance/CategoriesPanel.jsx';
 import RatesPanel from './finance/RatesPanel.jsx';
@@ -402,6 +403,8 @@ export default function Shell({ session }) {
         return <SettingsPanel profile={profile} />;
       case 'account':
         return <AccountPanel profile={profile} onSaved={refreshProfile} />;
+      case 'my_pay':
+        return <div className="h-full overflow-y-auto"><div className="max-w-[760px] mx-auto px-4 lg:px-8 py-6 lg:py-8 pb-28 lg:pb-10"><MyPay profile={profile} /></div></div>;
       case 'time':
         return <TimePanel profile={profile} onNavigate={navigateTo} />;
       case 'processing':
@@ -419,7 +422,7 @@ export default function Shell({ session }) {
       case 'posup_account':
         return needOk(profile, 'bank') ? <PosupAccount onNavigate={navigateTo} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
       case 'payroll':
-        return needOk(profile, 'pay') ? <PayrollPanel profile={profile} onGo={setView} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
+        return needOk(profile, 'pay') ? <PayrollPanel profile={profile} onGo={setView} onNavigate={navigateTo} /> : <MoneyHome profile={profile} onNavigate={navigateTo} onGo={setView} />;
       case 'bills':
         return money(<BillsPanel profile={profile} onNavigate={navigateTo} />);
       case 'bill_detail':
